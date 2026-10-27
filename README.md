@@ -1,6 +1,6 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **0.2.8.0 beta**.
+Chrome extension for an engineer’s shift. Version **0.2.9.0 beta**.
 
 ## Install
 
@@ -8,7 +8,7 @@ Git and Python 3 must already be on this computer. This package does not install
 
 1. Download the zip. Do not clone the repository. Do not download one installer file on its own.
 
-[![Download](https://img.shields.io/badge/Download-HeadStart--Setup.zip-2ea44f?style=for-the-badge)](https://github.com/kkgarai/HeadStart/releases/download/v0.2.6.8/HeadStart-Setup.zip)
+[![Download](https://img.shields.io/badge/Download-HeadStart--Setup.zip-2ea44f?style=for-the-badge)](https://github.com/kkgarai/HeadStart/releases/download/setup-main/HeadStart-Setup.zip)
 
 2. Unzip it. The zip has one installer for each computer.
 

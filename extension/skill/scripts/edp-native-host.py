@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import struct
 import subprocess
@@ -20,7 +21,7 @@ import time
 import urllib.request
 
 CHROME_EXTENSION_ID = "ojpfakkcgmefanbomdfpglbioapoabfh"
-HOST_LOGIC_VERSION = 8
+HOST_LOGIC_VERSION = 9
 
 
 def read_msg():
@@ -570,8 +571,43 @@ def git_env() -> dict:
     return env
 
 
+def recorded_update_branch() -> str:
+    """Branch saved at install. Update stays on it when this clone has no upstream."""
+    try:
+        data = json.loads((support_dir() / "update-source.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    branch = str(data.get("branch") or "").strip()
+    if branch.startswith("origin/"):
+        branch = branch[len("origin/") :]
+    if not branch or branch in ("HEAD", "main", "master") or not re.fullmatch(r"[A-Za-z0-9._/-]+", branch):
+        return ""
+    if branch.startswith("/") or ".." in branch.split("/"):
+        return ""
+    return branch
+
+
+def _origin_branch_ref(root: pathlib.Path, branch: str) -> str:
+    if not branch or branch == "HEAD":
+        return ""
+    try:
+        subprocess.check_call(
+            ["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}"],
+            cwd=str(root),
+            env=git_env(),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=20,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return f"origin/{branch}"
+
+
 def origin_ref(root: pathlib.Path) -> str:
-    """The branch this clone already follows. A line that never merges to main still updates."""
+    """The branch this clone already follows. A dev install must not fall through to main."""
     try:
         ref = subprocess.check_output(
             ["git", "rev-parse", "--abbrev-ref", "@{u}"],
@@ -596,19 +632,12 @@ def origin_ref(root: pathlib.Path) -> str:
         ).strip()
     except (OSError, subprocess.SubprocessError):
         branch = ""
-    if branch and branch != "HEAD":
-        try:
-            subprocess.check_call(
-                ["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}"],
-                cwd=str(root),
-                env=git_env(),
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=20,
-            )
-            return f"origin/{branch}"
-        except (OSError, subprocess.SubprocessError):
-            pass
+    found = _origin_branch_ref(root, branch)
+    if found:
+        return found
+    found = _origin_branch_ref(root, recorded_update_branch())
+    if found:
+        return found
     for name in ("main", "master"):
         try:
             subprocess.check_call(
@@ -788,12 +817,19 @@ def terminal_reset(root: pathlib.Path) -> bool:
         pass
     root_s = str(root).replace("'", "'\\''")
     status_s = str(status).replace("'", "'\\''")
+    recorded = recorded_update_branch().replace("'", "")
     shell = (
         "git -C '%s' fetch origin && "
-        "ref=$(git -C '%s' rev-parse --abbrev-ref '@{u}') && "
-        "git -C '%s' reset --hard \"$ref\" && "
+        "ref=$(git -C '%s' rev-parse --abbrev-ref '@{u}' 2>/dev/null || true) && "
+        "case \"$ref\" in ''|HEAD|*'HEAD') ref='';; esac && "
+        "if [ -z \"$ref\" ]; then head=$(git -C '%s' rev-parse --abbrev-ref HEAD 2>/dev/null || true); "
+        "if [ -n \"$head\" ] && [ \"$head\" != HEAD ] && git -C '%s' rev-parse --verify --quiet \"refs/remotes/origin/$head\" >/dev/null; then ref=\"origin/$head\"; fi; fi && "
+        "if [ -z \"$ref\" ] && [ -n '%s' ] && git -C '%s' rev-parse --verify --quiet \"refs/remotes/origin/%s\" >/dev/null; then ref=\"origin/%s\"; fi && "
+        "if [ -z \"$ref\" ]; then for name in main master; do "
+        "if git -C '%s' rev-parse --verify --quiet \"refs/remotes/origin/$name\" >/dev/null; then ref=\"origin/$name\"; break; fi; done; fi && "
+        "test -n \"$ref\" && git -C '%s' reset --hard \"$ref\" && "
         "echo ok > '%s'; exit"
-    ) % (root_s, root_s, root_s, status_s)
+    ) % (root_s, root_s, root_s, root_s, recorded, root_s, recorded, recorded, root_s, root_s, status_s)
     apple = (
         'tell application "Terminal"\n'
         "  set t to do script " + json.dumps(shell) + "\n"
