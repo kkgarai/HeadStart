@@ -5143,6 +5143,9 @@ def _slack_group_member_names(text: str, me_id: str, data: dict | None) -> list[
     ):
         add(match.group(1), match.group(2))
     if not names:
+        for match in re.finditer(r"(?m)^\s*@\S+\s+\(([^)]+)\)\s*$", blob):
+            add(match.group(1))
+    if not names:
         for match in re.finditer(r"(?m)^\s*@\S+\s+(.{2,80})\s*$", blob):
             add(match.group(1))
     return names
@@ -5151,7 +5154,7 @@ def _slack_group_member_names(text: str, me_id: str, data: dict | None) -> list[
 def _group_title_from_names(names: list[str]) -> str:
     if not names:
         return ""
-    shown = names[:4]
+    shown = names[:6]
     extra = len(names) - len(shown)
     title = ", ".join(shown)
     if extra > 0:
@@ -6476,6 +6479,170 @@ def _inbox_slack_meta() -> dict[str, dict]:
     return found
 
 
+def _open_asks_in_clip(clip: str) -> list[str]:
+    """Question lines in one group message. An ack in a different message is not this ask."""
+    raw = (
+        str(clip or "")
+        .replace("\\n", "\n")
+        .replace("\\u2019", "'")
+        .replace("\\u201c", '"')
+        .replace("\\u201d", '"')
+    )
+    asks: list[str] = []
+    for line in raw.splitlines():
+        text = re.sub(r"\s+", " ", line.strip().strip('",')).strip()
+        if not text or "?" not in text:
+            continue
+        if re.match(
+            r"^(?:Time|Message TS|From|===|No thread|pagination|Channel:|\{|\"messages)",
+            text,
+            re.I,
+        ):
+            continue
+        asks.append(text[:240])
+    return asks
+
+
+def _inbox_slack_rows() -> list[dict]:
+    rows: list[dict] = []
+    try:
+        text = PLANNER_INBOX_TXT.read_text(encoding="utf-8")
+    except OSError:
+        return rows
+    for block in re.split(r"\n(?=## slack )", text or ""):
+        ident = re.search(r"## slack (\S+)", block)
+        if not ident:
+            continue
+        row: dict = {"id": ident.group(1)}
+        for key in (
+            "label",
+            "channel",
+            "channelId",
+            "groupTitle",
+            "from",
+            "lastHuman",
+            "lastHumanIsMe",
+            "ts",
+            "slackUrl",
+        ):
+            match = re.search(rf"(?m)^- {key}: (.*)$", block)
+            if match and match.group(1).strip():
+                row[key] = match.group(1).strip()
+        clip = re.search(r"(?m)^- clip: (.*)$", block)
+        if clip:
+            row["clip"] = clip.group(1).strip()
+        rows.append(row)
+    return rows
+
+
+def restore_omitted_group_cards(data: dict) -> None:
+    """A group stays on the Slack card when any message in it is still a question.
+
+    One card for that group. A later ack does not erase the other messages.
+    """
+    if not isinstance(data, dict):
+        return
+    by_cid: dict[str, list[dict]] = {}
+    for row in _inbox_slack_rows():
+        cid = str(row.get("channelId") or "")
+        if cid[:1] not in "CG":
+            continue
+        title = str(row.get("groupTitle") or row.get("channel") or row.get("label") or "")
+        if not row.get("groupTitle") and not _slack_channel_name_is_generic(title):
+            continue
+        by_cid.setdefault(cid, []).append(row)
+    if not by_cid:
+        return
+    sec = None
+    for candidate in data.get("sections") or []:
+        if isinstance(candidate, dict) and re.match(r"slack\b", str(candidate.get("title") or ""), re.I):
+            sec = candidate
+            break
+    if sec is None:
+        return
+    present: set[str] = set()
+    for bucket in (sec.get("items") or [],):
+        for item in bucket:
+            if isinstance(item, dict):
+                present.add(str(item.get("channelId") or "").upper())
+    for grp in sec.get("groups") or []:
+        if not isinstance(grp, dict):
+            continue
+        for item in grp.get("items") or []:
+            if isinstance(item, dict):
+                present.add(str(item.get("channelId") or "").upper())
+    added = 0
+    for cid, rows in by_cid.items():
+        if cid.upper() in present:
+            continue
+        asks: list[str] = []
+        for row in rows:
+            if str(row.get("lastHumanIsMe") or "").lower() == "true":
+                continue
+            who = str(row.get("lastHuman") or row.get("from") or "").strip()
+            for question in _open_asks_in_clip(str(row.get("clip") or "")):
+                asks.append(f"{who}: {question}" if who else question)
+        if not asks:
+            continue
+        title = ""
+        for row in rows:
+            title = str(row.get("groupTitle") or "").strip()
+            if title:
+                break
+        if not title:
+            raw = str(rows[0].get("channel") or rows[0].get("label") or "").strip()
+            if raw and not _slack_channel_name_is_generic(raw):
+                title = raw
+        if not title:
+            sanit = _sanitize_mod()
+            people: list[str] = []
+            seen_people: set[str] = set()
+            for row in rows:
+                person = sanit.slack_person_name(row.get("lastHuman") or row.get("from"))
+                if not person or sanit._is_self_person(person, data):
+                    continue
+                key = person.lower()
+                if key in seen_people:
+                    continue
+                seen_people.add(key)
+                people.append(person)
+            title = _group_title_from_names(people)
+        if not title:
+            continue
+        summary = " ".join(asks[:4])[:700]
+        link = ""
+        ts = ""
+        for row in rows:
+            link = str(row.get("slackUrl") or link)
+            ts = str(row.get("ts") or ts)
+            if link and ts:
+                break
+        sec.setdefault("items", []).append(
+            {
+                "id": f"slack-{cid}",
+                "kind": "slack",
+                "channelId": cid,
+                "groupTitle": title,
+                "channel": title,
+                "label": title,
+                "slackUrl": link,
+                "ts": ts,
+                "from": str(rows[0].get("lastHuman") or rows[0].get("from") or ""),
+                "detail": asks[0][:240],
+                "summary": summary,
+                "peek": {"summary": summary},
+                "slackBucket": "keep",
+            }
+        )
+        added += 1
+    if added:
+        sec.pop("empty", None)
+        append_plan_step(
+            kind="log",
+            label=f"Kept {added} group conversation{'s' if added != 1 else ''} with an open ask",
+        )
+
+
 def _enrich_slack_card(it: dict, data: dict) -> None:
     """Keep #channel / peer from the fetch when the inbox pass only copied from."""
     ident = str(it.get("id") or "")
@@ -6791,6 +6958,10 @@ def apply_ai_overlay(data: dict, started_epoch: float) -> dict:
     except (OSError, json.JSONDecodeError):
         return data
     finally:
+        try:
+            restore_omitted_group_cards(data)
+        except Exception:
+            pass
         try:
             sanit = _sanitize_mod()
             sanit.peel_stray_inbox_rows(data)
@@ -7256,7 +7427,8 @@ Slack:
 - Drop FYI, huddle over, and thanks that say they will update the customer.
 - Skip STORM and broadcast FYI. Do not skip the PSBot group conversation with the current manager.
 - You group Slack. Python does not.
-- One card per channelId. Every ## slack block with the same channelId is one card, even when the file has several messages. One card per DM person. Do not emit one card per message.
+- One card per DM person. One card per channelId, including a group conversation. Do not emit one card per message.
+- Keep the group card when any message in that group is still an open ask. A later "okay", "got it", or a closed topic does not drop the other messages. The peek states each ask that is still open. Omit the group only when every message in it is a closed loop.
 - DM label is "{peer} (DM)". If `- groupTitle:` is set, the label is that text exactly. It is the group. Do not write #Group DM and do not add #. Otherwise a channel label is the `- channel:` name, written as #name. Never the sender. Never this engineer's name. Never the words Group DM. If `- channel:` is missing, use # plus the channelId. Do not put the message in the label or in detail. The message belongs in the peek summary. Write a mentioned person as their name. Do not leave a <@U…|Name> token in the summary.
 
 Mail:
