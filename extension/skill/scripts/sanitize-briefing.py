@@ -240,6 +240,24 @@ def strip_zc_channel_token(text: object) -> str:
     return re.sub(r"(?i)ZC:[CGD][A-Z0-9]{8,}:", "", raw)
 
 
+_SLACK_USER_MENTION_RE = re.compile(r"<@([A-Z0-9]+)(?:\|([^>]+))?>")
+_SLACK_BANG_RE = re.compile(r"<!(here|channel|everyone)(?:\|[^>]*)?>", re.I)
+
+
+def plain_slack_mentions(text: object) -> str:
+    """<@U03PRB7ADAL|Kiran Kumar Garai> is the person's name."""
+    raw = str(text or "")
+    if "<" not in raw:
+        return raw
+
+    def user(match: re.Match) -> str:
+        name = re.sub(r"\s+", " ", match.group(2) or "").strip()
+        return name or match.group(1)
+
+    raw = _SLACK_USER_MENTION_RE.sub(user, raw)
+    return _SLACK_BANG_RE.sub(lambda match: "@" + match.group(1).lower(), raw)
+
+
 def clean_slack_names(data: dict) -> None:
     """Drop the ZC: channel-id prefix from Slack card titles."""
     if not isinstance(data, dict):
@@ -248,16 +266,21 @@ def clean_slack_names(data: dict) -> None:
     def one(it: dict) -> None:
         if str(it.get("kind") or "").lower() != "slack" and not _is_slack_row(it):
             return
-        for key in ("label", "detail", "channel", "snippet"):
+        for key in ("label", "detail", "channel", "snippet", "summary", "groupTitle"):
             if it.get(key):
-                it[key] = strip_zc_channel_token(it[key])
+                it[key] = plain_slack_mentions(strip_zc_channel_token(it[key]))
         peek = it.get("peek")
         if isinstance(peek, dict):
             for key in ("summary", "detail", "snippet"):
                 if peek.get(key):
-                    peek[key] = strip_zc_channel_token(peek[key])
+                    peek[key] = plain_slack_mentions(strip_zc_channel_token(peek[key]))
+            beats = peek.get("chronology")
+            if isinstance(beats, list):
+                for beat in beats:
+                    if isinstance(beat, dict) and beat.get("text"):
+                        beat["text"] = plain_slack_mentions(beat.get("text"))
         elif isinstance(peek, str) and peek:
-            it["peek"] = strip_zc_channel_token(peek)
+            it["peek"] = plain_slack_mentions(strip_zc_channel_token(peek))
 
     for _sec, it in _walk_items(data):
         one(it)
@@ -712,11 +735,17 @@ def slack_item_channel(item: dict) -> str:
 
 
 def slack_card_header(item: dict, data: dict | None) -> str:
-    """DM is the other person. A channel card is the channel name. Never the sender."""
+    """DM is the other person. A group is its name. A channel card is #name. Never the sender."""
     who = slack_other_person(item, data)
     if is_slack_dm(item):
         return f"{who or 'DM'} (DM)"
-    stored = slack_channel_title(item.get("channel") or "")
+    title = str(item.get("groupTitle") or "").strip()
+    if title and title.lower() not in {"group dm", "dm", "slack"}:
+        return title[:120]
+    stored_raw = str(item.get("channel") or "").strip()
+    stored = slack_channel_title(stored_raw)
+    if stored and "," in stored and not stored_raw.startswith("#"):
+        return stored[:120]
     channel = stored or slack_item_channel(item)
     if channel:
         shown = channel if str(channel).startswith("#") else f"#{str(channel).lstrip('#')}"
@@ -2089,7 +2118,7 @@ def normalize_chronology(data: dict) -> None:
                 kind = str(it.get("kind") or "").lower()
                 ident = str(it.get("id") or "")
                 if kind == "slack" or ident.startswith("slack-") or str(beat.get("kind") or "").lower() == "slack":
-                    beat["text"] = re.sub(r"\s+", " ", raw_text).strip()
+                    beat["text"] = plain_slack_mentions(re.sub(r"\s+", " ", raw_text).strip())
                 else:
                     beat["text"] = _overview_beat(raw_text)
                 if beat.get("text"):
