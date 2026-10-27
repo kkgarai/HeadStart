@@ -544,6 +544,15 @@ PLANNER_MCPS = (
     ("slack", "Slack", ("slack",)),
     ("google", "Gmail & Calendar", ("google-workspace", "google_workspace", "gmail", "google-calendar", "gcal")),
 )
+
+
+def planner_mcp_aliases(mcp_id: str) -> tuple[str, ...]:
+    for key, _label, names in PLANNER_MCPS:
+        if key == mcp_id:
+            return tuple(names)
+    return ()
+
+
 MCP_SKIP_KEYS = (
     "omni",
     "assembled",
@@ -1311,13 +1320,36 @@ def aisuite_manager_servers() -> dict[str, str]:
 
 
 def aisuite_server_connected(servers: dict[str, str], *names: str) -> bool:
-    wanted = {name.lower() for name in names if name}
+    wanted = {name.lower().replace("_", "-") for name in names if name}
     for name, status in servers.items():
-        if status != "connected":
+        if str(status or "").strip().lower() != "connected":
             continue
-        if name.lower() in wanted:
+        if name.lower().replace("_", "-") in wanted:
             return True
     return False
+
+
+def aisuite_google_live() -> bool:
+    """True only when AI Suite's Google server status is connected. A bearer alone is not enough."""
+    try:
+        return aisuite_server_connected(aisuite_manager_servers(), *planner_mcp_aliases("google"))
+    except Exception:
+        return False
+
+
+def aisuite_named_status(servers: dict[str, str], *names: str) -> str:
+    """Empty when that server is not listed. connected when any alias is. Else its status."""
+    wanted = {name.lower().replace("_", "-") for name in names if name}
+    found = ""
+    for name, status in (servers or {}).items():
+        if name.lower().replace("_", "-") not in wanted:
+            continue
+        state = str(status or "").strip().lower()
+        if state == "connected":
+            return "connected"
+        if state:
+            found = state
+    return found
 
 
 def aisuite_gus_connected(servers: dict[str, str]) -> bool:
@@ -1448,6 +1480,21 @@ def remember_dx_login(server: str) -> None:
         path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     except OSError:
         return
+
+
+def _dx_google_remembered() -> bool:
+    """Panel Sign in already stored a Google keyring login. That login does not need AI Suite."""
+    try:
+        data = json.loads(_dx_auth_stamp_path().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    for name in ("google-workspace-rw", "google-workspace"):
+        row = data.get(name)
+        if isinstance(row, dict) and row.get("ok") is True:
+            return True
+    return False
 
 
 def refresh_gateway_login() -> bool:
@@ -1719,7 +1766,7 @@ def begin_provider_sign_in(provider: str, key: str, log_name: str, label: str) -
 
 def begin_google_sign_in() -> dict:
     """Use the AI Suite Google session when it is already there. Otherwise open one page."""
-    if aisuite_server_connected(aisuite_manager_servers(), "google-workspace") or dx_google_connected():
+    if aisuite_server_connected(aisuite_manager_servers(), *planner_mcp_aliases("google")) or dx_google_connected():
         return {
             "ok": True,
             "already": True,
@@ -2134,6 +2181,13 @@ def dx_gus_tools_call(name: str, arguments: dict, timeout: float = 30) -> str:
     return mcp_tools_text(result) or "ok"
 
 
+def _forget_failed_dx_checks() -> None:
+    """A failed login check must not stick across Refresh. A working session stays cached."""
+    for key, row in list(_DX_USABLE_CACHE.items()):
+        if isinstance(row, tuple) and len(row) >= 2 and not row[1]:
+            _DX_USABLE_CACHE.pop(key, None)
+
+
 def dx_slot_usable(server: str, timeout: float = 8) -> bool:
     """True when stored keyring tokens can start this MCP. Never opens a browser."""
     global _GOOGLE_DX_OK, _GUS_DX_OK
@@ -2398,7 +2452,7 @@ def _apply_stored_mcp_sessions(by_id: dict, suite: dict) -> None:
     except Exception as exc:
         _mcp_status_log("slack status: " + str(exc))
     try:
-        google_up = aisuite_server_connected(suite, "google-workspace") or dx_google_connected()
+        google_up = aisuite_server_connected(suite, *planner_mcp_aliases("google")) or dx_google_connected()
         if google_up:
             _mcp_mark(by_id, "google")
     except Exception as exc:
@@ -2482,13 +2536,11 @@ def _mcp_status_notes(by_id: dict, suite: dict) -> None:
         slack["note"] = "Sign in to Slack"
     google_note = "Sign in to Google"
     try:
-        has_google = bool(aisuite_server_cfg("google-workspace"))
-        google_up = aisuite_server_connected(suite, "google-workspace")
+        google_state = aisuite_named_status(suite, *planner_mcp_aliases("google"))
     except Exception as exc:
         _mcp_status_log("google note: " + str(exc))
-        has_google = False
-        google_up = False
-    if has_google and not google_up:
+        google_state = ""
+    if google_state and google_state != "connected":
         google_note = "AI Suite did not accept the Google login"
     google = by_id.get("google")
     if google and google.get("status") != "connected":
@@ -2532,6 +2584,7 @@ def _schedule_mcp_bridge_restart(exc: BaseException) -> None:
 
 def planner_mcp_status(runner: str = "") -> list[dict]:
     del runner
+    _forget_failed_dx_checks()
     rows = [
         {"id": key, "label": label, "status": "disconnected", "note": ""}
         for key, label, _names in PLANNER_MCPS
@@ -2574,7 +2627,7 @@ def mcp_status_from_aisuite() -> list[dict]:
         for key, label, _names in PLANNER_MCPS
     ]
     by_id = {row["id"]: row for row in rows}
-    if aisuite_server_connected(suite, "google-workspace"):
+    if aisuite_server_connected(suite, *planner_mcp_aliases("google")):
         by_id["google"]["status"] = "connected"
     if aisuite_server_connected(suite, "slack"):
         by_id["slack"]["status"] = "connected"
@@ -2699,7 +2752,9 @@ def _dx_session_ready() -> bool:
 
 
 def _google_http_target() -> tuple[str, dict] | None:
-    """Same Google server the Connected badge pings. Not a second login."""
+    """AI Suite Google only when that server is connected. A disconnected URL returns HTTP 503."""
+    if not aisuite_google_live():
+        return None
     cfg = aisuite_server_cfg("google-workspace")
     if not isinstance(cfg, dict):
         try:
@@ -2824,25 +2879,33 @@ def google_workspace_call(name: str, arguments: dict, timeout: float = 30) -> st
 def mcp_call(name: str, arguments: dict) -> str:
     """Gmail and Calendar through the session that is already signed in.
 
-    A fetch never opens a browser. Three calls in one run share one session.
-    Sign-in is only the panel button. The next Chrome session reuses the keyring.
+    The panel Sign in stores a DX keyring login. That login is enough.
+    AI Suite's google-workspace server is optional. A 503 from that URL
+    is not "Google is not signed in", and it must not skip the keyring.
+    A fetch never opens a browser.
     """
-    if _dx_session_ready() or _GOOGLE_DX_OK:
+    suite = aisuite_google_live()
+    dx_first = _dx_session_ready() or _GOOGLE_DX_OK or _dx_google_remembered() or not suite
+    dx_err = ""
+    if dx_first:
         try:
-            return dx_google_tools_call(name, arguments)
-        except Exception:
-            if _dx_session_ready():
-                raise
+            return dx_google_tools_call(name, arguments, timeout=45)
+        except Exception as exc:
+            dx_err = str(exc).strip()
+            if not suite:
+                raise RuntimeError(dx_err or "Google login is not usable") from exc
     try:
         return google_workspace_call(name, arguments)
     except Exception as primary:
-        if dx_slot_usable("google-workspace-rw"):
+        global _GOOGLE_HTTP_DEAD
+        _GOOGLE_HTTP_DEAD = False
+        _forget_failed_dx_checks()
+        if not dx_err:
             try:
-                return dx_google_tools_call(name, arguments)
+                return dx_google_tools_call(name, arguments, timeout=45)
             except Exception as exc:
-                detail = str(exc).strip() or str(primary).strip() or "Google Workspace did not answer"
-                raise RuntimeError(detail) from exc
-        detail = str(primary).strip() or "Google Workspace did not answer"
+                dx_err = str(exc).strip()
+        detail = dx_err or str(primary).strip() or "Google Workspace did not answer"
         raise RuntimeError(detail) from primary
 
 
@@ -4085,7 +4148,10 @@ def _thread_ts_from_slack_hit(chunk: str, url: str = "") -> str:
         match = re.search(r"thread_ts=(\d{10}\.\d+)", blob)
         if match:
             return match.group(1)
-        match = re.search(r"(?:Thread_ts|thread_ts):\s*(\d{10}\.\d+)", blob)
+        match = re.search(
+            r"(?:Thread_ts|thread_ts|Thread TS|Parent_ts|Parent ts):\s*(\d{10}\.\d+)",
+            blob,
+        )
         if match:
             return match.group(1)
     return ""
@@ -4302,7 +4368,12 @@ def _slack_user_in_hit(chunk: str, user_id: str) -> bool:
 
 
 def _parse_slack_search(
-    text: str, data: dict | None = None, *, keep_bots: bool = False, involved_user: str = ""
+    text: str,
+    data: dict | None = None,
+    *,
+    keep_bots: bool = False,
+    involved_user: str = "",
+    mentioned: bool = False,
 ) -> list[dict]:
     rows = []
     body = _slack_search_body((text or "").replace("\\/", "/"))
@@ -4379,7 +4450,10 @@ def _parse_slack_search(
         if not keep_bots and _slack_hit_is_bot(item, chunk):
             continue
         if cid[:1] in "CG" and not re.search(r"\bDM\b", channel, re.I):
-            involved = _slack_user_in_hit(chunk, involved_user) if involved_user else False
+            # A mention search already asked Slack for this engineer. The hit text
+            # often prints the display name, not <@id>, and a later reply may not
+            # repeat the mention. Keep the thread and open the parent.
+            involved = mentioned or (_slack_user_in_hit(chunk, involved_user) if involved_user else False)
             bot_keep = keep_bots and bool(
                 re.search(
                     r"15 Minute SLA Warning|Work Notifier|has an SLO due|Out of SLO|long running category",
@@ -4417,6 +4491,8 @@ def _slack_search_args(query: str, *, unread: bool = False, mentions: bool = Fal
         args["channel_types"] = "im,mpim"
     else:
         args["only_my_channels"] = True
+        args["include_context"] = True
+        args["_mentioned"] = True
     if after and "after:" not in filters:
         args["filters"] = f"{filters} after:{after}".strip()
     return args
@@ -4840,10 +4916,18 @@ def fill_slack_leftovers(data: dict) -> None:
     psbot["_keep_bots"] = True
     authored = _slack_search_args(f"from:<@{me}> after:{after}", mentions=True)
     authored["_authored_threads"] = True
+    # A mention can be older than the inbox window when someone replied inside it.
+    backfill_day = inbox_cutoff(tzname).date() - timedelta(days=7)
+    mention_backfill = _slack_search_args(
+        f"is:thread <@{me}> after:{backfill_day.strftime('%Y-%m-%d')}",
+        mentions=True,
+    )
+    mention_backfill["_mention_backfill"] = True
     all_queries = (
         _slack_search_args(f"is:dm after:{after}"),
         _slack_search_args(f"<@{me}> after:{after}", mentions=True),
         _slack_search_args(f"is:thread <@{me}> after:{after}", mentions=True),
+        mention_backfill,
         *gus_queries,
         gus_work,
         case_sla,
@@ -4858,9 +4942,22 @@ def fill_slack_leftovers(data: dict) -> None:
     data["slackFetchOk"] = False
     data["slackFetchError"] = ""
 
-    def add_hits(text: str, unread: bool, *, keep_bots: bool = False, authored_threads: bool = False, gus_bot: bool = False) -> None:
+    def add_hits(
+        text: str,
+        unread: bool,
+        *,
+        keep_bots: bool = False,
+        authored_threads: bool = False,
+        gus_bot: bool = False,
+        mentioned: bool = False,
+        mention_backfill: bool = False,
+    ) -> None:
         for item in _parse_slack_search(
-            text, data, keep_bots=keep_bots, involved_user="" if keep_bots else me
+            text,
+            data,
+            keep_bots=keep_bots,
+            involved_user="" if keep_bots else me,
+            mentioned=mentioned,
         ):
             notice = " ".join(
                 str(item.get(key) or "") for key in ("from", "label", "snippet", "channel")
@@ -4876,7 +4973,9 @@ def fill_slack_leftovers(data: dict) -> None:
             if raw_ts:
                 try:
                     if float(raw_ts) < cutoff_epoch:
-                        continue
+                        if not mention_backfill:
+                            continue
+                        item["_mentionOlder"] = True
                 except ValueError:
                     pass
             if not item.get("gusBot"):
@@ -4908,6 +5007,8 @@ def fill_slack_leftovers(data: dict) -> None:
             keep_bots = bool(args.get("_keep_bots"))
             authored_threads = bool(args.get("_authored_threads"))
             gus_bot_query = bool(args.get("_gus_bot"))
+            mentioned = bool(args.get("_mentioned"))
+            mention_backfill = bool(args.get("_mention_backfill"))
             for _ in range(8):
                 payload = {k: v for k, v in args.items() if not str(k).startswith("_")}
                 if cursor:
@@ -4920,7 +5021,15 @@ def fill_slack_leftovers(data: dict) -> None:
                 except Exception as exc:
                     last_err = clip(str(exc), 180)
                     break
-                add_hits(text, unread, keep_bots=keep_bots, authored_threads=authored_threads, gus_bot=gus_bot_query)
+                add_hits(
+                    text,
+                    unread,
+                    keep_bots=keep_bots,
+                    authored_threads=authored_threads,
+                    gus_bot=gus_bot_query,
+                    mentioned=mentioned,
+                    mention_backfill=mention_backfill,
+                )
                 if "0 results" in (text or "").lower() and "### Result" not in _slack_search_body(text):
                     break
                 cursor = _slack_next_cursor(text)
@@ -4953,6 +5062,14 @@ def fill_slack_leftovers(data: dict) -> None:
         slack_sec = {"title": "Slack", "open": True, "groups": [], "items": []}
         data.setdefault("sections", []).insert(1, slack_sec)
     n_open = clip_leftover_slack(found, data)
+    still = []
+    for item in found:
+        if item.get("_mentionOlder") and not item.get("_hasRecent"):
+            continue
+        still.append(item)
+    found[:] = still
+    data["slackCandidates"] = found
+    _resolve_slack_channel_names(found, data)
     for item in found:
         sanit.stamp_slack_dm_label(item, data)
     try:
@@ -4971,8 +5088,163 @@ def fill_slack_leftovers(data: dict) -> None:
     slack_sec["empty"] = "Slack — clear"
 
 
+_GENERIC_SLACK_CHANNEL = re.compile(
+    r"^(?:group\s*)?dms?$|^group\s+dm$|^mpim$|^im$|^slack$",
+    re.I,
+)
+
+
+def _slack_channel_name_is_generic(name: str) -> bool:
+    text = re.sub(r"\s+", " ", str(name or "")).strip().lstrip("#").strip()
+    if not text or bool(_GENERIC_SLACK_CHANNEL.fullmatch(text)):
+        return True
+    return text.lower().startswith("mpdm-")
+
+
+def _slack_name_in_read(text: str, cid: str) -> str:
+    blob = str(text or "")
+    patterns = []
+    if cid:
+        patterns.append(rf"Channel:\s*(.+?)\s*\(\s*{re.escape(cid)}\s*\)")
+    patterns.append(r"Channel:\s*#([A-Za-z0-9][A-Za-z0-9._-]{1,80})")
+    patterns.append(r"(?m)^(?:Topic|Purpose|Channel Name):\s*(.+)$")
+    for pat in patterns:
+        match = re.search(pat, blob, re.I)
+        if not match:
+            continue
+        title = _sanitize_mod().slack_channel_title(match.group(1))
+        if title and not _slack_channel_name_is_generic(title):
+            return title.lstrip("#")
+    return ""
+
+
+def _slack_group_member_names(text: str, me_id: str, data: dict | None) -> list[str]:
+    """Other people in a group DM. Slack's type label is "Group DM"; the name is the members."""
+    sanit = _sanitize_mod()
+    names: list[str] = []
+    seen: set[str] = set()
+
+    def add(name: object, uid: str = "") -> None:
+        if me_id and uid and uid == me_id:
+            return
+        person = sanit.slack_person_name(name)
+        if not person or sanit._is_self_person(person, data):
+            return
+        key = person.lower()
+        if key in seen:
+            return
+        seen.add(key)
+        names.append(person)
+
+    blob = str(text or "")
+    for match in re.finditer(
+        r"(?m)^\s*(?:[-*]\s*)?(?:@\S+\s+)?(.{2,80}?)\s*\(ID:\s*([A-Z0-9]+)\)",
+        blob,
+    ):
+        add(match.group(1), match.group(2))
+    if not names:
+        for match in re.finditer(r"(?m)^\s*@\S+\s+\(([^)]+)\)\s*$", blob):
+            add(match.group(1))
+    if not names:
+        for match in re.finditer(r"(?m)^\s*@\S+\s+(.{2,80})\s*$", blob):
+            add(match.group(1))
+    return names
+
+
+def _group_title_from_names(names: list[str]) -> str:
+    if not names:
+        return ""
+    shown = names[:6]
+    extra = len(names) - len(shown)
+    title = ", ".join(shown)
+    if extra > 0:
+        title += f" +{extra}"
+    return title[:120]
+
+
+def _stamp_group_title(rows: list, title: str) -> None:
+    if not title:
+        return
+    for item in rows:
+        item["groupTitle"] = title
+        item["channel"] = title
+        item["label"] = title
+
+
+def _resolve_slack_channel_names(found: list, data: dict | None = None) -> None:
+    """Stamp the real channel or group name before the model groups. A sender is not the name."""
+    need: dict[str, list] = {}
+    for item in found or []:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("channelId") or "")
+        if cid[:1] not in "CG":
+            continue
+        if not _slack_channel_name_is_generic(str(item.get("channel") or "")):
+            continue
+        name = _slack_name_in_read(str(item.get("openedClip") or ""), cid)
+        if name:
+            pretty = f"#{name}"
+            item["channel"] = pretty
+            item["label"] = pretty
+            item.pop("groupTitle", None)
+            continue
+        need.setdefault(cid, []).append(item)
+    me = str((data or {}).get("slackUserId") or "U03PRB7ADAL").strip()
+    for cid, rows in need.items():
+        blob = "\n".join(str(item.get("openedClip") or "") for item in rows)
+        try:
+            text = mcp_call_named(
+                SLACK_MCP_NAMES,
+                "slack_read_channel",
+                {"channel_id": cid, "response_format": "detailed", "limit": 5},
+                timeout=20,
+            )
+        except Exception:
+            text = ""
+        blob = (str(text or "") + "\n" + blob).strip()
+        name = _slack_name_in_read(blob, cid)
+        if name:
+            pretty = f"#{name}"
+            for item in rows:
+                item["channel"] = pretty
+                item["label"] = pretty
+                item.pop("groupTitle", None)
+            continue
+        members = ""
+        try:
+            members = mcp_call_named(
+                SLACK_MCP_NAMES,
+                "slack_list_channel_members",
+                {"channel_id": cid, "response_format": "concise", "limit": 30},
+                timeout=20,
+            )
+        except Exception:
+            members = ""
+        title = _group_title_from_names(_slack_group_member_names(str(members or ""), me, data))
+        if not title:
+            sanit = _sanitize_mod()
+            speakers: list[str] = []
+            seen_speakers: set[str] = set()
+            for item in rows:
+                for row in item.get("_messages") or []:
+                    if not isinstance(row, dict):
+                        continue
+                    person = sanit.slack_person_name(row.get("who"))
+                    if not person or sanit._is_self_person(person, data):
+                        continue
+                    key = person.lower()
+                    if key in seen_speakers:
+                        continue
+                    seen_speakers.add(key)
+                    speakers.append(person)
+            title = _group_title_from_names(speakers)
+        _stamp_group_title(rows, title)
+
+
 def _inbox_plain(text: str, n: int = INBOX_CLIP_N) -> str:
-    raw = re.sub(r"(?i)<[^>]+>", " ", text or "")
+    raw = _sanitize_mod().plain_slack_mentions(text or "")
+    raw = re.sub(r"(?i)<[^>]+>", " ", raw)
     raw = re.sub(r"\s+", " ", raw).strip()
     if n and len(raw) > n:
         raw = raw[: n - 1].rstrip() + "…"
@@ -5065,6 +5337,8 @@ def write_planner_inbox_txt(slack: list, mail: list) -> None:
         link = ensure_slack_link(row)
         if link:
             lines.append(f"- slackUrl: {link}")
+        if row.get("groupTitle"):
+            lines.append(f"- groupTitle: {row.get('groupTitle')}")
         if row.get("channel"):
             lines.append(f"- channel: {row.get('channel')}")
         if row.get("sev1Case"):
@@ -5177,7 +5451,13 @@ def clip_leftover_slack(found: list, data: dict | None = None) -> int:
                 raw = str(text or "").strip()
                 if raw:
                     clip_parts.append(raw)
-                if raw and any(not _slack_in_lookback(row, cutoff) for row in _slack_peek_messages(raw)):
+                # Channel history is newest first: stop once a page is already outside the window.
+                # A thread is parent-first. The mention can be older than a reply on the next page.
+                if (
+                    tool == "slack_read_channel"
+                    and raw
+                    and any(not _slack_in_lookback(row, cutoff) for row in _slack_peek_messages(raw))
+                ):
                     break
                 cursor = _slack_next_cursor(text)
                 if not cursor:
@@ -5188,6 +5468,7 @@ def clip_leftover_slack(found: list, data: dict | None = None) -> int:
         item["_messages"] = [
             row for row in _slack_peek_messages(joined) if _slack_in_lookback(row, cutoff)
         ]
+        item["_hasRecent"] = bool(item["_messages"])
         clip_txt = _inbox_plain(joined, 12000)
         if not clip_txt:
             return 0
@@ -5227,6 +5508,7 @@ def clip_leftover_slack(found: list, data: dict | None = None) -> int:
     if still:
         names = ", ".join(str(item.get("channel") or item.get("id") or "") for item in still[:8])
         append_plan_step(kind="log", label=f"Slack thread open failed · {len(still)} · {names}")
+    _resolve_slack_channel_names(found, data)
     _save_slack_threads(found)
     return opened
 
@@ -5952,6 +6234,7 @@ def _slack_peek_messages(text: str) -> list[dict]:
         ts = (match.group(3) or "").strip()
         msg = re.sub(r"\s+", " ", match.group(4)).strip()
         msg = re.sub(r"\s*Reactions:.*$", "", msg).strip()
+        msg = _sanitize_mod().plain_slack_mentions(msg)
         if not msg or who.lower() == "slackbot":
             continue
         row = {"who": who, "when": when, "kind": "slack", "text": msg}
@@ -6186,7 +6469,7 @@ def _inbox_slack_meta() -> dict[str, dict]:
         if not ident:
             continue
         row: dict = {}
-        for key in ("channel", "peer", "channelId", "from"):
+        for key in ("channel", "peer", "channelId", "from", "groupTitle"):
             match = re.search(rf"(?m)^- {key}: (.*)$", block)
             val = (match.group(1) if match else "").strip()
             if val:
@@ -6194,6 +6477,170 @@ def _inbox_slack_meta() -> dict[str, dict]:
         if row:
             found[ident.group(1)] = row
     return found
+
+
+def _open_asks_in_clip(clip: str) -> list[str]:
+    """Question lines in one group message. An ack in a different message is not this ask."""
+    raw = (
+        str(clip or "")
+        .replace("\\n", "\n")
+        .replace("\\u2019", "'")
+        .replace("\\u201c", '"')
+        .replace("\\u201d", '"')
+    )
+    asks: list[str] = []
+    for line in raw.splitlines():
+        text = re.sub(r"\s+", " ", line.strip().strip('",')).strip()
+        if not text or "?" not in text:
+            continue
+        if re.match(
+            r"^(?:Time|Message TS|From|===|No thread|pagination|Channel:|\{|\"messages)",
+            text,
+            re.I,
+        ):
+            continue
+        asks.append(text[:240])
+    return asks
+
+
+def _inbox_slack_rows() -> list[dict]:
+    rows: list[dict] = []
+    try:
+        text = PLANNER_INBOX_TXT.read_text(encoding="utf-8")
+    except OSError:
+        return rows
+    for block in re.split(r"\n(?=## slack )", text or ""):
+        ident = re.search(r"## slack (\S+)", block)
+        if not ident:
+            continue
+        row: dict = {"id": ident.group(1)}
+        for key in (
+            "label",
+            "channel",
+            "channelId",
+            "groupTitle",
+            "from",
+            "lastHuman",
+            "lastHumanIsMe",
+            "ts",
+            "slackUrl",
+        ):
+            match = re.search(rf"(?m)^- {key}: (.*)$", block)
+            if match and match.group(1).strip():
+                row[key] = match.group(1).strip()
+        clip = re.search(r"(?m)^- clip: (.*)$", block)
+        if clip:
+            row["clip"] = clip.group(1).strip()
+        rows.append(row)
+    return rows
+
+
+def restore_omitted_group_cards(data: dict) -> None:
+    """A group stays on the Slack card when any message in it is still a question.
+
+    One card for that group. A later ack does not erase the other messages.
+    """
+    if not isinstance(data, dict):
+        return
+    by_cid: dict[str, list[dict]] = {}
+    for row in _inbox_slack_rows():
+        cid = str(row.get("channelId") or "")
+        if cid[:1] not in "CG":
+            continue
+        title = str(row.get("groupTitle") or row.get("channel") or row.get("label") or "")
+        if not row.get("groupTitle") and not _slack_channel_name_is_generic(title):
+            continue
+        by_cid.setdefault(cid, []).append(row)
+    if not by_cid:
+        return
+    sec = None
+    for candidate in data.get("sections") or []:
+        if isinstance(candidate, dict) and re.match(r"slack\b", str(candidate.get("title") or ""), re.I):
+            sec = candidate
+            break
+    if sec is None:
+        return
+    present: set[str] = set()
+    for bucket in (sec.get("items") or [],):
+        for item in bucket:
+            if isinstance(item, dict):
+                present.add(str(item.get("channelId") or "").upper())
+    for grp in sec.get("groups") or []:
+        if not isinstance(grp, dict):
+            continue
+        for item in grp.get("items") or []:
+            if isinstance(item, dict):
+                present.add(str(item.get("channelId") or "").upper())
+    added = 0
+    for cid, rows in by_cid.items():
+        if cid.upper() in present:
+            continue
+        asks: list[str] = []
+        for row in rows:
+            if str(row.get("lastHumanIsMe") or "").lower() == "true":
+                continue
+            who = str(row.get("lastHuman") or row.get("from") or "").strip()
+            for question in _open_asks_in_clip(str(row.get("clip") or "")):
+                asks.append(f"{who}: {question}" if who else question)
+        if not asks:
+            continue
+        title = ""
+        for row in rows:
+            title = str(row.get("groupTitle") or "").strip()
+            if title:
+                break
+        if not title:
+            raw = str(rows[0].get("channel") or rows[0].get("label") or "").strip()
+            if raw and not _slack_channel_name_is_generic(raw):
+                title = raw
+        if not title:
+            sanit = _sanitize_mod()
+            people: list[str] = []
+            seen_people: set[str] = set()
+            for row in rows:
+                person = sanit.slack_person_name(row.get("lastHuman") or row.get("from"))
+                if not person or sanit._is_self_person(person, data):
+                    continue
+                key = person.lower()
+                if key in seen_people:
+                    continue
+                seen_people.add(key)
+                people.append(person)
+            title = _group_title_from_names(people)
+        if not title:
+            continue
+        summary = " ".join(asks[:4])[:700]
+        link = ""
+        ts = ""
+        for row in rows:
+            link = str(row.get("slackUrl") or link)
+            ts = str(row.get("ts") or ts)
+            if link and ts:
+                break
+        sec.setdefault("items", []).append(
+            {
+                "id": f"slack-{cid}",
+                "kind": "slack",
+                "channelId": cid,
+                "groupTitle": title,
+                "channel": title,
+                "label": title,
+                "slackUrl": link,
+                "ts": ts,
+                "from": str(rows[0].get("lastHuman") or rows[0].get("from") or ""),
+                "detail": asks[0][:240],
+                "summary": summary,
+                "peek": {"summary": summary},
+                "slackBucket": "keep",
+            }
+        )
+        added += 1
+    if added:
+        sec.pop("empty", None)
+        append_plan_step(
+            kind="log",
+            label=f"Kept {added} group conversation{'s' if added != 1 else ''} with an open ask",
+        )
 
 
 def _enrich_slack_card(it: dict, data: dict) -> None:
@@ -6214,7 +6661,7 @@ def _enrich_slack_card(it: dict, data: dict) -> None:
     for src in (best, clip):
         if not isinstance(src, dict):
             continue
-        for key in ("channel", "channelId", "peer", "threadTs", "openedClip", "lastHuman", "lastHumanIsMe"):
+        for key in ("channel", "channelId", "peer", "groupTitle", "threadTs", "openedClip", "lastHuman", "lastHumanIsMe"):
             if it.get(key) in (None, "") and src.get(key) not in (None, ""):
                 it[key] = src[key]
 
@@ -6257,7 +6704,7 @@ def _finish_slack_card(it: dict, data: dict) -> None:
                     "when": row.get("when") or "",
                     "who": row.get("who") or "",
                     "kind": "slack",
-                    "text": str(row.get("text") or ""),
+                    "text": _sanitize_mod().plain_slack_mentions(str(row.get("text") or "")),
                 }
                 for row in messages
                 if isinstance(row, dict) and str(row.get("text") or "").strip()
@@ -6511,6 +6958,10 @@ def apply_ai_overlay(data: dict, started_epoch: float) -> dict:
     except (OSError, json.JSONDecodeError):
         return data
     finally:
+        try:
+            restore_omitted_group_cards(data)
+        except Exception:
+            pass
         try:
             sanit = _sanitize_mod()
             sanit.peel_stray_inbox_rows(data)
@@ -6783,7 +7234,7 @@ def _inbox_leftover_counts() -> tuple[int, int]:
     def count(block: object) -> int:
         if not isinstance(block, dict):
             return 0
-        n = 0
+        n = len(block.get("items") or [])
         for group in block.get("groups") or []:
             if isinstance(group, dict):
                 n += len(group.get("items") or [])
@@ -6975,7 +7426,10 @@ Slack:
 - Closing reactions (ack, white_check_mark, eyes as acknowledgment) close the loop. Drop that DM or thread.
 - Drop FYI, huddle over, and thanks that say they will update the customer.
 - Skip STORM and broadcast FYI. Do not skip the PSBot group conversation with the current manager.
-- DM label is "{peer} (DM)". Channel and thread label is #channel. Never this engineer's name. Do not put the message in the label or in detail. The message belongs in peek. One card per person. One card per channel. One card per thread.
+- You group Slack. Python does not.
+- One card per DM person. One card per channelId, including a group conversation. Do not emit one card per message.
+- Keep the group card when any message in that group is still an open ask. A later "okay", "got it", or a closed topic does not drop the other messages. The peek states each ask that is still open. Omit the group only when every message in it is a closed loop.
+- DM label is "{peer} (DM)". If `- groupTitle:` is set, the label is that text exactly. It is the group. Do not write #Group DM and do not add #. Otherwise a channel label is the `- channel:` name, written as #name. Never the sender. Never this engineer's name. Never the words Group DM. If `- channel:` is missing, use # plus the channelId. Do not put the message in the label or in detail. The message belongs in the peek summary. Write a mentioned person as their name. Do not leave a <@U…|Name> token in the summary.
 
 Mail:
 - Drop done:true.
@@ -9762,27 +10216,21 @@ def fetch_assembled_today(tzname: str) -> dict:
     now_local = datetime.now(tz)
     start_local = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
     end_local = start_local + timedelta(days=1)
-    try:
-        listing = mcp_call("list_calendars", {})
-    except Exception:
-        return {}
+    listing = mcp_call("list_calendars", {})
     assembled = find_assembled_calendar(parse_calendar_list(listing))
     cal_id = str((assembled or {}).get("id") or "").strip()
     if not assembled or not cal_id or cal_id.lower() == "primary":
-        return {}
-    try:
-        text = mcp_call(
-            "get_events",
-            {
-                "calendar_id": cal_id,
-                "detailed": True,
-                "max_results": CAL_FETCH,
-                "time_min": start_local.isoformat(),
-                "time_max": end_local.isoformat(),
-            },
-        )
-    except Exception:
-        return {}
+        return {"assembledMissing": True}
+    text = mcp_call(
+        "get_events",
+        {
+            "calendar_id": cal_id,
+            "detailed": True,
+            "max_results": CAL_FETCH,
+            "time_min": start_local.isoformat(),
+            "time_max": end_local.isoformat(),
+        },
+    )
     if re.search(r"no events found|retrieved 0 events", text or "", re.I):
         return {}
     events = parse_assembled_instants(text)
@@ -9903,17 +10351,44 @@ def apply_live_assembled(data: dict) -> None:
     if not isinstance(data, dict):
         return
     orgcs_owns = bool(str(data.get("engineerShift") or "").strip())
-    try:
-        got = fetch_assembled_today(str(data.get("timezone") or ""))
-        data["calendarFetchOk"] = True
-    except Exception as exc:
+    previous = str(data.get("assembledSchedule") or "")
+    previous_live = data.get("assembledFromCalendar") is True and bool(previous)
+    got: dict = {}
+    err = ""
+    for attempt in (1, 2):
+        reset_google_fallback()
+        _forget_failed_dx_checks()
+        _GOOGLE_HTTP_BOX["session"] = ""
+        _GOOGLE_HTTP_BOX["url"] = ""
+        _GOOGLE_HTTP_BOX["ready"] = ""
+        try:
+            got = fetch_assembled_today(str(data.get("timezone") or ""))
+            err = ""
+            break
+        except Exception as exc:
+            err = clip(str(exc), 180)
+            got = {}
+    if err:
         data["calendarFetchOk"] = False
-        data["calendarFetchError"] = clip(str(exc), 180)
-        append_plan_step(kind="log", label="Calendar/Assembled fetch failed · " + data["calendarFetchError"])
+        data["calendarFetchError"] = err
+        append_plan_step(kind="log", label="Calendar/Assembled fetch failed · " + err)
+        if previous_live:
+            data["assembledFromCalendar"] = True
+            data["assembledSchedule"] = previous
+        else:
+            data["assembledFromCalendar"] = False
+            data["assembledSchedule"] = ""
+        apply_general_shift_hours(data)
+        return
+    if got.get("assembledMissing"):
+        append_plan_step(kind="log", label="Assembled calendar was not on the Google calendar list")
+        data["calendarFetchOk"] = True
         data["assembledFromCalendar"] = False
         data["assembledSchedule"] = ""
         apply_general_shift_hours(data)
         return
+    data["calendarFetchOk"] = True
+    data.pop("calendarFetchError", None)
     live = bool(got.get("assembledFromCalendar") and got.get("assembledSchedule"))
     data["assembledFromCalendar"] = live
     if live:
@@ -9930,6 +10405,7 @@ def apply_live_assembled(data: dict) -> None:
                 data["timezoneShort"] = got["timezoneShort"]
     else:
         data["assembledSchedule"] = ""
+        append_plan_step(kind="log", label="Assembled schedule · Nothing Scheduled")
     apply_general_shift_hours(data)
 
 

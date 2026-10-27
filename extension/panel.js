@@ -460,6 +460,18 @@ function mcpStatusLabel(status, note) {
   return [why ? "Disconnected — " + why : "Disconnected", "mcp-bad"];
 }
 
+function clearTokenMsgIfReconnected(rows) {
+  if (!tokenMsg) return;
+  const msg = String(tokenMsg.textContent || "").trim();
+  if (!msg) return;
+  const up = (id) => (rows || []).some((row) => row && row.id === id && row.status === "connected");
+  if ((/google|gmail|calendar/i.test(msg) && up("google"))
+      || (/\bgus\b/i.test(msg) && up("gus"))
+      || (/orgcs/i.test(msg) && up("orgcs"))) {
+    setTokenMsg("");
+  }
+}
+
 function selectedRunner() {
   return (runnerInput && runnerInput.value) || "";
 }
@@ -618,6 +630,7 @@ async function loadMcps() {
       if (again.ok && !retry.error) rows = retry.mcps || rows;
     }
     renderMcps(rows);
+    clearTokenMsgIfReconnected(rows);
   } catch (_) {
     renderMcps(PLANNER_MCP_ROWS.map((row) => ({ ...row, status: "disconnected" })));
   }
