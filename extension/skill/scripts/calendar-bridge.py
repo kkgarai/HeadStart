@@ -4983,6 +4983,7 @@ def fill_slack_leftovers(data: dict) -> None:
         slack_sec = {"title": "Slack", "open": True, "groups": [], "items": []}
         data.setdefault("sections", []).insert(1, slack_sec)
     n_open = clip_leftover_slack(found, data)
+    _resolve_slack_channel_names(found)
     for item in found:
         sanit.stamp_slack_dm_label(item, data)
     try:
@@ -4999,6 +5000,70 @@ def fill_slack_leftovers(data: dict) -> None:
     slack_sec["groups"] = []
     slack_sec["items"] = []
     slack_sec["empty"] = "Slack — clear"
+
+
+_GENERIC_SLACK_CHANNEL = re.compile(
+    r"^(?:group\s*)?dms?$|^group\s+dm$|^mpim$|^im$|^slack$",
+    re.I,
+)
+
+
+def _slack_channel_name_is_generic(name: str) -> bool:
+    text = re.sub(r"\s+", " ", str(name or "")).strip().lstrip("#").strip()
+    return not text or bool(_GENERIC_SLACK_CHANNEL.fullmatch(text))
+
+
+def _slack_name_in_read(text: str, cid: str) -> str:
+    blob = str(text or "")
+    patterns = []
+    if cid:
+        patterns.append(rf"Channel:\s*(.+?)\s*\(\s*{re.escape(cid)}\s*\)")
+    patterns.append(r"Channel:\s*#([A-Za-z0-9][A-Za-z0-9._-]{1,80})")
+    for pat in patterns:
+        match = re.search(pat, blob, re.I)
+        if not match:
+            continue
+        title = _sanitize_mod().slack_channel_title(match.group(1))
+        if title and not _slack_channel_name_is_generic(title):
+            return title.lstrip("#")
+    return ""
+
+
+def _resolve_slack_channel_names(found: list) -> None:
+    """Stamp the real #channel before the model groups. A sender name is not the channel."""
+    need: dict[str, list] = {}
+    for item in found or []:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("channelId") or "")
+        if cid[:1] not in "CG":
+            continue
+        if not _slack_channel_name_is_generic(str(item.get("channel") or "")):
+            continue
+        name = _slack_name_in_read(str(item.get("openedClip") or ""), cid)
+        if name:
+            pretty = f"#{name}"
+            item["channel"] = pretty
+            item["label"] = pretty
+            continue
+        need.setdefault(cid, []).append(item)
+    for cid, rows in need.items():
+        try:
+            text = mcp_call_named(
+                SLACK_MCP_NAMES,
+                "slack_read_channel",
+                {"channel_id": cid, "response_format": "detailed", "limit": 5},
+                timeout=20,
+            )
+        except Exception:
+            continue
+        name = _slack_name_in_read(str(text or ""), cid)
+        if not name:
+            continue
+        pretty = f"#{name}"
+        for item in rows:
+            item["channel"] = pretty
+            item["label"] = pretty
 
 
 def _inbox_plain(text: str, n: int = INBOX_CLIP_N) -> str:
@@ -6813,7 +6878,7 @@ def _inbox_leftover_counts() -> tuple[int, int]:
     def count(block: object) -> int:
         if not isinstance(block, dict):
             return 0
-        n = 0
+        n = len(block.get("items") or [])
         for group in block.get("groups") or []:
             if isinstance(group, dict):
                 n += len(group.get("items") or [])
@@ -7005,7 +7070,9 @@ Slack:
 - Closing reactions (ack, white_check_mark, eyes as acknowledgment) close the loop. Drop that DM or thread.
 - Drop FYI, huddle over, and thanks that say they will update the customer.
 - Skip STORM and broadcast FYI. Do not skip the PSBot group conversation with the current manager.
-- DM label is "{peer} (DM)". Channel and thread label is #channel. Never this engineer's name. Do not put the message in the label or in detail. The message belongs in peek. One card per person. One card per channel. One card per thread.
+- You group Slack. Python does not.
+- One card per channelId. Every ## slack block with the same channelId is one card, even when the file has several messages. One card per DM person. Do not emit one card per message.
+- DM label is "{peer} (DM)". A channel label is the `- channel:` name, written as #name. Never the sender. Never this engineer's name. If `- channel:` is missing, use # plus the channelId. Do not put the message in the label or in detail. The message belongs in the peek summary.
 
 Mail:
 - Drop done:true.
@@ -9792,27 +9859,21 @@ def fetch_assembled_today(tzname: str) -> dict:
     now_local = datetime.now(tz)
     start_local = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
     end_local = start_local + timedelta(days=1)
-    try:
-        listing = mcp_call("list_calendars", {})
-    except Exception:
-        return {}
+    listing = mcp_call("list_calendars", {})
     assembled = find_assembled_calendar(parse_calendar_list(listing))
     cal_id = str((assembled or {}).get("id") or "").strip()
     if not assembled or not cal_id or cal_id.lower() == "primary":
-        return {}
-    try:
-        text = mcp_call(
-            "get_events",
-            {
-                "calendar_id": cal_id,
-                "detailed": True,
-                "max_results": CAL_FETCH,
-                "time_min": start_local.isoformat(),
-                "time_max": end_local.isoformat(),
-            },
-        )
-    except Exception:
-        return {}
+        return {"assembledMissing": True}
+    text = mcp_call(
+        "get_events",
+        {
+            "calendar_id": cal_id,
+            "detailed": True,
+            "max_results": CAL_FETCH,
+            "time_min": start_local.isoformat(),
+            "time_max": end_local.isoformat(),
+        },
+    )
     if re.search(r"no events found|retrieved 0 events", text or "", re.I):
         return {}
     events = parse_assembled_instants(text)
@@ -9933,17 +9994,44 @@ def apply_live_assembled(data: dict) -> None:
     if not isinstance(data, dict):
         return
     orgcs_owns = bool(str(data.get("engineerShift") or "").strip())
-    try:
-        got = fetch_assembled_today(str(data.get("timezone") or ""))
-        data["calendarFetchOk"] = True
-    except Exception as exc:
+    previous = str(data.get("assembledSchedule") or "")
+    previous_live = data.get("assembledFromCalendar") is True and bool(previous)
+    got: dict = {}
+    err = ""
+    for attempt in (1, 2):
+        reset_google_fallback()
+        _forget_failed_dx_checks()
+        _GOOGLE_HTTP_BOX["session"] = ""
+        _GOOGLE_HTTP_BOX["url"] = ""
+        _GOOGLE_HTTP_BOX["ready"] = ""
+        try:
+            got = fetch_assembled_today(str(data.get("timezone") or ""))
+            err = ""
+            break
+        except Exception as exc:
+            err = clip(str(exc), 180)
+            got = {}
+    if err:
         data["calendarFetchOk"] = False
-        data["calendarFetchError"] = clip(str(exc), 180)
-        append_plan_step(kind="log", label="Calendar/Assembled fetch failed · " + data["calendarFetchError"])
+        data["calendarFetchError"] = err
+        append_plan_step(kind="log", label="Calendar/Assembled fetch failed · " + err)
+        if previous_live:
+            data["assembledFromCalendar"] = True
+            data["assembledSchedule"] = previous
+        else:
+            data["assembledFromCalendar"] = False
+            data["assembledSchedule"] = ""
+        apply_general_shift_hours(data)
+        return
+    if got.get("assembledMissing"):
+        append_plan_step(kind="log", label="Assembled calendar was not on the Google calendar list")
+        data["calendarFetchOk"] = True
         data["assembledFromCalendar"] = False
         data["assembledSchedule"] = ""
         apply_general_shift_hours(data)
         return
+    data["calendarFetchOk"] = True
+    data.pop("calendarFetchError", None)
     live = bool(got.get("assembledFromCalendar") and got.get("assembledSchedule"))
     data["assembledFromCalendar"] = live
     if live:
@@ -9960,6 +10048,7 @@ def apply_live_assembled(data: dict) -> None:
                 data["timezoneShort"] = got["timezoneShort"]
     else:
         data["assembledSchedule"] = ""
+        append_plan_step(kind="log", label="Assembled schedule · Nothing Scheduled")
     apply_general_shift_hours(data)
 
 

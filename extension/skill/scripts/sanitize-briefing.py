@@ -279,12 +279,6 @@ def _slack_channel_key(item: dict) -> str:
             m = re.search(r"([CGD][A-Z0-9]{8,})", ident)
             cid = m.group(1) if m else ""
     if re.match(r"^[CGD][A-Z0-9]{8,}$", cid, re.I):
-        ts = str(item.get("ts") or "").strip()
-        if cid.upper().startswith("D") and ts:
-            return cid.upper() + ":" + ts
-        thread = str(item.get("threadTs") or ts).strip()
-        if thread:
-            return cid.upper() + ":" + thread
         return cid.upper()
     label = re.sub(r"\s+", " ", str(item.get("label") or "")).strip().lower()
     label = re.sub(r"\s*\(dm\)\s*$", "", label, flags=re.I).strip()
@@ -441,7 +435,13 @@ def _flatten_slack_section(sec: dict, data: dict) -> None:
         it["slackBucket"] = "keep"
         if ident and ident in seen:
             prev = seen[ident]
-            if _slack_row_time(it) <= _slack_row_time(prev):
+
+            def _kept_rank(row: dict) -> tuple:
+                peek = row.get("peek") if isinstance(row.get("peek"), dict) else {}
+                summary = str(peek.get("summary") or row.get("summary") or "").strip()
+                return (1 if summary else 0, _slack_row_time(row))
+
+            if _kept_rank(it) <= _kept_rank(prev):
                 return
             if prev in kept:
                 kept.remove(prev)
@@ -712,19 +712,16 @@ def slack_item_channel(item: dict) -> str:
 
 
 def slack_card_header(item: dict, data: dict | None) -> str:
-    """DM is the other person. Channel/thread is #channel, or that person. Never this engineer."""
+    """DM is the other person. A channel card is the channel name. Never the sender."""
     who = slack_other_person(item, data)
-    channel = slack_item_channel(item)
     if is_slack_dm(item):
         return f"{who or 'DM'} (DM)"
-    shown = ""
-    if channel and channel.lower() not in {"group dm", "dm"}:
-        shown = channel if str(channel).startswith("#") else f"#{channel}"
-    if shown and who:
-        return f"{who} — {shown}"[:120]
-    if shown:
+    stored = slack_channel_title(item.get("channel") or "")
+    channel = stored or slack_item_channel(item)
+    if channel:
+        shown = channel if str(channel).startswith("#") else f"#{str(channel).lstrip('#')}"
         return shown[:120]
-    return (who or "Slack")[:120]
+    return "Slack"
 
 
 def stamp_slack_dm_label(item: dict, data: dict | None) -> None:
@@ -2444,7 +2441,9 @@ def inject_facts(data: dict) -> None:
     hours = fold_tz_in_text(str(data.get("assembledSchedule") or "").strip())
     if hours.lower() == "nothing scheduled":
         hours = ""
-    if live and hours:
+    if data.get("calendarFetchOk") is False and not (live and hours):
+        assembled = ""
+    elif live and hours:
         assembled = hours
         data["assembledSchedule"] = hours
     else:
@@ -2452,7 +2451,8 @@ def inject_facts(data: dict) -> None:
     if ss and se:
         shift_hours = f"{_ampm(ss)}–{_ampm(se)}" + (f" {short}" if short else "")
         facts.insert(0, f"Shift: {shift_hours}")
-    facts.append(f"Assembled schedule: {assembled}")
+    if assembled:
+        facts.append(f"Assembled schedule: {assembled}")
     data["facts"] = facts
 
 
@@ -2576,6 +2576,12 @@ def refuse_false_inbox_clear(data: dict) -> None:
     if not isinstance(data, dict) or os.environ.get("DAY_PLANNER_EMPTY") == "1":
         return
     if data.get("inboxReviewed") is True:
+        return
+    try:
+        reviewed = json.loads(pathlib.Path("/tmp/plan-inbox.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        reviewed = None
+    if isinstance(reviewed, dict) and reviewed.get("inboxReviewed") is True:
         return
     gather = _load_planner_gather()
     inbox_slack = []
@@ -5833,6 +5839,16 @@ def compose_work_blocks(data: dict, now: datetime | None = None) -> dict:
 
     if data.get("aiAnalyzed") is True:
         place_ai_today_plan()
+        place_remaining_queue_into_holes()
+        have = {str(row.get("id") or "") for row in placed}
+        now_cases[:] = [
+            it for it in now_cases if ("plan-case-" + _case_num(it)) not in have
+        ]
+        follow_cases[:] = [
+            it for it in follow_cases if ("plan-follow-" + _case_num(it)) not in have
+        ]
+        place_needs()
+        place_follow()
         _ensure_close_logoff(data, _promised_close_today(data))
         _ensure_tomorrow_closes(data)
     else:
