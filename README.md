@@ -1,30 +1,35 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **0.2.7.0 beta**.
-
-Python 3 is required. It is the same Python the planner uses later to run the model. This package does not install Python, Claude Code, or the OrgCS, Slack, Gmail, or Calendar logins.
-
-Download the zip. Do not clone the repository yourself, and do not download an installer on its own. Unzip it, then run the installer for this computer. That installer downloads the rest.
+Chrome extension for an engineer’s shift. Version **0.2.8.0 beta**.
 
 ## Install
 
+Git and Python 3 must already be on this computer. This package does not install them. It also does not install Claude Code, or the OrgCS, Slack, Gmail, or Calendar logins.
+
+1. Download the zip. Do not clone the repository. Do not download one installer file on its own.
+
 [![Download](https://img.shields.io/badge/Download-HeadStart--Setup.zip-2ea44f?style=for-the-badge)](https://github.com/kkgarai/HeadStart/releases/download/v0.2.6.8/HeadStart-Setup.zip)
 
-The zip contains three installers. Use the one for this computer.
+2. Unzip it. The zip has one installer for each computer.
 
-| This computer | Double-click |
+3. Double-click the installer for this computer.
+
+| This computer | File |
 |---|---|
 | Mac | `Setup Mac.command` |
 | Windows | `Setup Windows.bat` |
 | Linux | `Setup Linux.sh` |
 
-On a Mac, double-click the zip, then double-click `Setup Mac.command`. The first open can be blocked until you right-click that file and choose **Open**. On Windows, SmartScreen can ask you to allow it once. On Linux, if the file will not run, mark it executable (`chmod +x "Setup Linux.sh"`) and double-click it again.
+4. If the computer blocks the first open:
+   - Mac: right-click `Setup Mac.command` and choose **Open**.
+   - Windows: allow it once in SmartScreen.
+   - Linux: run `chmod +x "Setup Linux.sh"`, then double-click it again.
 
-The installer detects this computer. It asks which installed browser to use, downloads HeadStart into `~/HeadStart` (`%USERPROFILE%\HeadStart` on Windows), registers the planner host, and opens that browser’s extensions page. It prints the folder to load. That folder contains `manifest.json`.
+5. Choose a browser when the installer asks. It downloads the main branch into `~/HeadStart` (`%USERPROFILE%\HeadStart` on Windows), registers the planner host, and opens that browser’s extensions page. The folder it prints contains `manifest.json`.
 
-1. In the browser it opened: turn on **Developer mode** → **Load unpacked** → choose the folder it printed.
+6. In that browser, turn on **Developer mode**, click **Load unpacked**, and choose the folder it printed.
 
-2. Click the HeadStart toolbar icon. The page asks for the Express token, the model, and the runner.
+7. Click the HeadStart toolbar icon. Enter the Express token, then choose the model and the runner.
 
 If the bridge has stopped, double-click the same installer again.
 
