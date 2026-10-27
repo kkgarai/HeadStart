@@ -2718,7 +2718,7 @@ def _our_update_info(events: list, engineer: str) -> tuple[str, int | None]:
 
 
 def stamp_case_our_updates(data: dict) -> None:
-    """Store the newest comment, email, or note as UTC milliseconds. The page prints it in the selected zone."""
+    """Last Activity is the newest public comment or email. An internal note does not move it."""
     if not isinstance(data, dict):
         return
     by_num = _activity_by_number() or {}
@@ -2727,6 +2727,9 @@ def stamp_case_our_updates(data: dict) -> None:
         best = 0
         for ev in events or []:
             if not isinstance(ev, dict):
+                continue
+            kind = str(ev.get("kind") or "").strip().lower()
+            if kind not in {"public", "customer"}:
                 continue
             ms = _parse_update_ms(str(ev.get("_ts") or "")) or 0
             if ms > best:
