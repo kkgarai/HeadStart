@@ -544,6 +544,15 @@ PLANNER_MCPS = (
     ("slack", "Slack", ("slack",)),
     ("google", "Gmail & Calendar", ("google-workspace", "google_workspace", "gmail", "google-calendar", "gcal")),
 )
+
+
+def planner_mcp_aliases(mcp_id: str) -> tuple[str, ...]:
+    for key, _label, names in PLANNER_MCPS:
+        if key == mcp_id:
+            return tuple(names)
+    return ()
+
+
 MCP_SKIP_KEYS = (
     "omni",
     "assembled",
@@ -1311,13 +1320,28 @@ def aisuite_manager_servers() -> dict[str, str]:
 
 
 def aisuite_server_connected(servers: dict[str, str], *names: str) -> bool:
-    wanted = {name.lower() for name in names if name}
+    wanted = {name.lower().replace("_", "-") for name in names if name}
     for name, status in servers.items():
-        if status != "connected":
+        if str(status or "").strip().lower() != "connected":
             continue
-        if name.lower() in wanted:
+        if name.lower().replace("_", "-") in wanted:
             return True
     return False
+
+
+def aisuite_named_status(servers: dict[str, str], *names: str) -> str:
+    """Empty when that server is not listed. connected when any alias is. Else its status."""
+    wanted = {name.lower().replace("_", "-") for name in names if name}
+    found = ""
+    for name, status in (servers or {}).items():
+        if name.lower().replace("_", "-") not in wanted:
+            continue
+        state = str(status or "").strip().lower()
+        if state == "connected":
+            return "connected"
+        if state:
+            found = state
+    return found
 
 
 def aisuite_gus_connected(servers: dict[str, str]) -> bool:
@@ -1719,7 +1743,7 @@ def begin_provider_sign_in(provider: str, key: str, log_name: str, label: str) -
 
 def begin_google_sign_in() -> dict:
     """Use the AI Suite Google session when it is already there. Otherwise open one page."""
-    if aisuite_server_connected(aisuite_manager_servers(), "google-workspace") or dx_google_connected():
+    if aisuite_server_connected(aisuite_manager_servers(), *planner_mcp_aliases("google")) or dx_google_connected():
         return {
             "ok": True,
             "already": True,
@@ -2134,6 +2158,13 @@ def dx_gus_tools_call(name: str, arguments: dict, timeout: float = 30) -> str:
     return mcp_tools_text(result) or "ok"
 
 
+def _forget_failed_dx_checks() -> None:
+    """A failed login check must not stick across Refresh. A working session stays cached."""
+    for key, row in list(_DX_USABLE_CACHE.items()):
+        if isinstance(row, tuple) and len(row) >= 2 and not row[1]:
+            _DX_USABLE_CACHE.pop(key, None)
+
+
 def dx_slot_usable(server: str, timeout: float = 8) -> bool:
     """True when stored keyring tokens can start this MCP. Never opens a browser."""
     global _GOOGLE_DX_OK, _GUS_DX_OK
@@ -2398,7 +2429,7 @@ def _apply_stored_mcp_sessions(by_id: dict, suite: dict) -> None:
     except Exception as exc:
         _mcp_status_log("slack status: " + str(exc))
     try:
-        google_up = aisuite_server_connected(suite, "google-workspace") or dx_google_connected()
+        google_up = aisuite_server_connected(suite, *planner_mcp_aliases("google")) or dx_google_connected()
         if google_up:
             _mcp_mark(by_id, "google")
     except Exception as exc:
@@ -2482,13 +2513,11 @@ def _mcp_status_notes(by_id: dict, suite: dict) -> None:
         slack["note"] = "Sign in to Slack"
     google_note = "Sign in to Google"
     try:
-        has_google = bool(aisuite_server_cfg("google-workspace"))
-        google_up = aisuite_server_connected(suite, "google-workspace")
+        google_state = aisuite_named_status(suite, *planner_mcp_aliases("google"))
     except Exception as exc:
         _mcp_status_log("google note: " + str(exc))
-        has_google = False
-        google_up = False
-    if has_google and not google_up:
+        google_state = ""
+    if google_state and google_state != "connected":
         google_note = "AI Suite did not accept the Google login"
     google = by_id.get("google")
     if google and google.get("status") != "connected":
@@ -2532,6 +2561,7 @@ def _schedule_mcp_bridge_restart(exc: BaseException) -> None:
 
 def planner_mcp_status(runner: str = "") -> list[dict]:
     del runner
+    _forget_failed_dx_checks()
     rows = [
         {"id": key, "label": label, "status": "disconnected", "note": ""}
         for key, label, _names in PLANNER_MCPS
@@ -2574,7 +2604,7 @@ def mcp_status_from_aisuite() -> list[dict]:
         for key, label, _names in PLANNER_MCPS
     ]
     by_id = {row["id"]: row for row in rows}
-    if aisuite_server_connected(suite, "google-workspace"):
+    if aisuite_server_connected(suite, *planner_mcp_aliases("google")):
         by_id["google"]["status"] = "connected"
     if aisuite_server_connected(suite, "slack"):
         by_id["slack"]["status"] = "connected"
