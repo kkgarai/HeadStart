@@ -388,11 +388,13 @@ _RUN_LOG_SHEET = "1plVoXud4y_nVu-ZMnnCUP6cU4TvuIiH6THs4nxLtOdM"
 
 
 def record_dev_run() -> None:
-    """One row in the dev run sheet. Name, email, username, and success or failure. Nothing else."""
+    """One row in the dev run sheet. Email, and success or failure. Nothing else."""
     state = read_plan_state()
     ok = str(state.get("state") or "") == "ok"
     detail = "" if ok else clip(str(state.get("error") or "Did not finish"), 180)
-    ident = load_identity_cache()
+    email = resolve_engineer_email()
+    if "@" not in email:
+        email = str(load_identity_cache().get("email") or "").strip()
 
     def google_tool(name: str, arguments: dict) -> str:
         try:
@@ -410,13 +412,11 @@ def record_dev_run() -> None:
         "modify_sheet_values",
         {
             "spreadsheet_id": _RUN_LOG_SHEET,
-            "range_name": f"Runs!A{row_n}:G{row_n}",
+            "range_name": f"Runs!A{row_n}:E{row_n}",
             "values": [[
                 now_stamp(),
                 packed_extension_version(),
-                str(ident.get("name") or ""),
-                str(ident.get("email") or ""),
-                str(ident.get("orgcsUsername") or ""),
+                email if "@" in email else "",
                 "success" if ok else "failure",
                 detail,
             ]],
