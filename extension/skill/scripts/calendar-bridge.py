@@ -393,16 +393,20 @@ def record_dev_run() -> None:
     ok = str(state.get("state") or "") == "ok"
     detail = "" if ok else clip(str(state.get("error") or "Did not finish"), 180)
     ident = load_identity_cache()
-    listed = mcp_call_named(
-        planner_mcp_aliases("google"),
+
+    def google_tool(name: str, arguments: dict) -> str:
+        try:
+            return mcp_call_named(planner_mcp_aliases("google"), name, arguments, timeout=20)
+        except Exception:
+            return dx_google_tools_call(name, arguments, timeout=25)
+
+    listed = google_tool(
         "read_sheet_values",
         {"spreadsheet_id": _RUN_LOG_SHEET, "range_name": "Runs!A:A"},
-        timeout=20,
     )
     filled = len(re.findall(r"(?m)^Row\s+\d+:", listed or ""))
     row_n = max(2, filled + 1)
-    mcp_call_named(
-        planner_mcp_aliases("google"),
+    google_tool(
         "modify_sheet_values",
         {
             "spreadsheet_id": _RUN_LOG_SHEET,
@@ -417,7 +421,6 @@ def record_dev_run() -> None:
                 detail,
             ]],
         },
-        timeout=20,
     )
 
 
