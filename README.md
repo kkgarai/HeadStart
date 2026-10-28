@@ -1,6 +1,6 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **0.2.11.0 beta**.
+Chrome extension for an engineer’s shift. Version **0.2.13.0 beta**.
 
 ## Install
 
@@ -21,9 +21,21 @@ Git and Python 3 must already be on this computer. This package does not install
 | Linux | `Setup Linux.sh` |
 
 4. If the computer blocks the first open:
-   - Mac: right-click `Setup Mac.command` and choose **Open**.
-   - Windows: allow it once in SmartScreen.
-   - Linux: run `chmod +x "Setup Linux.sh"`, then double-click it again.
+
+   **Mac.** Click **Done**. Do not move the file to the Bin.
+
+   1. Open System Settings.
+   2. Click Privacy & Security.
+   3. Scroll down and click **Open Anyway**.
+   4. Click **Open**.
+
+   **Open Anyway** is under Security:
+
+   <img src="docs/open-anyway.png" alt="Open Anyway under Privacy and Security" width="420">
+
+   **Windows.** Allow it once in SmartScreen.
+
+   **Linux.** Run `chmod +x "Setup Linux.sh"`, then double-click it again.
 
 5. Choose a browser when the installer asks. It downloads the main branch into `~/HeadStart` (`%USERPROFILE%\HeadStart` on Windows), registers the planner host, and opens that browser’s extensions page. The folder it prints contains `manifest.json`.
 
