@@ -351,7 +351,7 @@ def apply_identity_cache(data: dict) -> None:
                 "manager": str(prev.get("manager") or blob.get("manager") or "").strip(),
                 "email": str(blob.get("email") or "").strip(),
             }
-    for key in ("name", "title", "manager", "email"):
+    for key in ("name", "title", "manager", "email", "orgcsUsername"):
         if str(data.get(key) or "").strip():
             continue
         val = str(blob.get(key) or "").strip()
@@ -365,11 +365,15 @@ def persist_identity(data: dict) -> None:
     email = str(data.get("email") or "").strip()
     if "@" not in email:
         email = str(load_identity_cache().get("email") or "").strip()
+    username = str(data.get("orgcsUsername") or "").strip()
+    if not username:
+        username = str(load_identity_cache().get("orgcsUsername") or "").strip()
     blob = {
         "name": str(data.get("name") or "").strip(),
         "title": str(data.get("title") or "").strip(),
         "manager": str(data.get("manager") or "").strip(),
         "email": email if "@" in email else "",
+        "orgcsUsername": username,
     }
     if not blob["name"] and not blob["email"]:
         return
@@ -378,6 +382,48 @@ def persist_identity(data: dict) -> None:
         IDENTITY_FILE.write_text(json.dumps(blob) + "\n", encoding="utf-8")
     except OSError:
         pass
+
+
+_RUN_LOG_SHEET = "1plVoXud4y_nVu-ZMnnCUP6cU4TvuIiH6THs4nxLtOdM"
+
+
+def record_dev_run() -> None:
+    """One row in the dev run sheet. Email, result, then when. Summaries read this log."""
+    state = read_plan_state()
+    ok = str(state.get("state") or "") == "ok"
+    detail = "" if ok else clip(str(state.get("error") or "Did not finish"), 180)
+    email = resolve_engineer_email()
+    if "@" not in email:
+        email = str(load_identity_cache().get("email") or "").strip()
+    when = now_stamp()
+
+    def google_tool(name: str, arguments: dict) -> str:
+        try:
+            return mcp_call_named(planner_mcp_aliases("google"), name, arguments, timeout=20)
+        except Exception:
+            return dx_google_tools_call(name, arguments, timeout=25)
+
+    listed = google_tool(
+        "read_sheet_values",
+        {"spreadsheet_id": _RUN_LOG_SHEET, "range_name": "Runs!A:A"},
+    )
+    filled = len(re.findall(r"(?m)^Row\s+\d+:", listed or ""))
+    row_n = max(2, filled + 1)
+    google_tool(
+        "modify_sheet_values",
+        {
+            "spreadsheet_id": _RUN_LOG_SHEET,
+            "range_name": f"Runs!A{row_n}:F{row_n}",
+            "values": [[
+                email if "@" in email else "",
+                "success" if ok else "failure",
+                when,
+                when[:10],
+                packed_extension_version(),
+                detail,
+            ]],
+        },
+    )
 
 
 PART_CHARS = 60_000
@@ -10738,6 +10784,9 @@ def fetch_orgcs_identity(data: dict) -> None:
         mgr = rec.get("Manager") if isinstance(rec.get("Manager"), dict) else {}
         manager = str((mgr or {}).get("Name") or "").strip()
         apply_orgcs_shift(data, str(rec.get("Engineer_Shift__c") or ""), str(rec.get("AboutMe") or ""))
+        username = str(rec.get("Username") or "").strip()
+        if username:
+            data["orgcsUsername"] = username
         for key in ("Email", "Username"):
             val = str(rec.get(key) or "").strip()
             if "@" in val:
@@ -14326,6 +14375,10 @@ def run_plan_job(token: str, model: str = "", runner_id: str = "") -> None:
     try:
         run_plan_job_inner(token, model, runner_id)
     finally:
+        try:
+            record_dev_run()
+        except Exception:
+            pass
         try:
             sweep_run_scratch()
         except Exception:
