@@ -1,6 +1,6 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **0.2.12.1 beta**.
+Chrome extension for an engineer’s shift. Version **0.2.12.2 beta**.
 
 ## Install
 
@@ -31,7 +31,7 @@ Git and Python 3 must already be on this computer. This package does not install
 
    **Open Anyway** is under Security:
 
-   ![Open Anyway under Privacy and Security](docs/open-anyway.png)
+   <img src="docs/open-anyway.png" alt="Open Anyway under Privacy and Security" width="420">
 
    **Windows.** Allow it once in SmartScreen.
 
