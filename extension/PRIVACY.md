@@ -24,3 +24,5 @@ The `cookies` permission is for the local planner page / OrgCS session checks on
 - OrgCS Lightning URLs listed in the manifest, for case links in the page.
 
 No analytics SDK. No remote crash reporter in this extension.
+
+The dev build adds one row to a Google Sheet when Run Planner finishes. The row is the time, version, name, email, OrgCS username, and whether the run succeeded or failed. Cases, Slack, and mail stay on this computer.
