@@ -1,6 +1,6 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **0.2.16.0 beta**.
+Chrome extension for an engineer’s shift. Version **0.2.17.0 beta**.
 
 ## Install
 
@@ -43,13 +43,13 @@ Git and Python 3 must already be on this computer. This package does not install
 
    Run `chmod +x "Setup Linux.sh"`, then double-click it again.
 
-5. If the installer asks which browser, pick one. It installs HeadStart in your home folder and opens that browser’s extensions page.
+5. If the installer asks which browser, pick one. It downloads HeadStart to `~/HeadStart` on Mac and Linux, and to `%USERPROFILE%\HeadStart` on Windows, then opens that browser’s extensions page.
 
 6. In that browser, turn on **Developer mode**, click **Load unpacked**, and choose the folder it printed.
 
 7. Click the HeadStart toolbar icon. Enter the Express token, then choose the model and the runner.
 
-If the bridge has stopped, double-click the same installer again.
+If the bridge has stopped, double-click the installer again. In the HeadStart folder it is inside `setup/`.
 
 ## Uninstall the host
 
@@ -57,9 +57,9 @@ Double-click the uninstaller in that same folder. Then open `chrome://extensions
 
 | This computer | Double-click | What it runs |
 |---|---|---|
-| Mac | `Uninstall Mac.command` | `python3 extension/skill/scripts/uninstall-native-host.py` |
-| Windows | `Uninstall Windows.bat` | `py -3`, or `python`, or `python3`, on `extension\skill\scripts\uninstall-native-host.py` |
-| Linux | `Uninstall Linux.sh` | `python3 extension/skill/scripts/uninstall-native-host.py` |
+| Mac | `setup/Uninstall Mac.command` | `python3 extension/skill/scripts/uninstall-native-host.py` |
+| Windows | `setup/Uninstall Windows.bat` | `py -3`, or `python`, or `python3`, on `extension\skill\scripts\uninstall-native-host.py` |
+| Linux | `setup/Uninstall Linux.sh` | `python3 extension/skill/scripts/uninstall-native-host.py` |
 
 On every platform that helper:
 

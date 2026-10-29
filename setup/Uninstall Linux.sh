@@ -1,5 +1,8 @@
 #!/bin/bash
 cd "$(dirname "$0")" || exit 1
+if [ ! -f "$PWD/manifest.json" ] && [ -f "$PWD/../manifest.json" ]; then
+  cd "$PWD/.." || exit 1
+fi
 python3 extension/skill/scripts/uninstall-native-host.py
 status=$?
 echo
