@@ -2639,30 +2639,12 @@ def refuse_false_inbox_clear(data: dict) -> None:
     if sec is None:
         sec = {"title": "Slack", "open": True, "groups": [], "items": [], "asTask": True}
         data.setdefault("sections", []).insert(1, sec)
-    already = set()
-    for _grp, it in _walk_items({"sections": [sec]}):
-        if isinstance(it, dict):
-            already.add(_slack_channel_key(it))
-            ident = str(it.get("id") or "").strip()
-            if ident:
-                already.add(ident)
-    added = []
-    for row in leftovers:
-        item = dict(row)
-        key = _slack_channel_key(item)
-        ident = str(item.get("id") or "").strip()
-        if (key and key in already) or (ident and ident in already):
-            continue
-        item["kind"] = "slack"
-        item["slackBucket"] = "keep"
-        item.pop("openedClip", None)
-        added.append(item)
-    if not added:
+    if _inbox_rows(sec):
         return
-    items = sec.get("items") if isinstance(sec.get("items"), list) else []
-    items.extend(added)
-    sec["items"] = items
-    sec.pop("empty", None)
+    sec["items"] = []
+    sec["groups"] = []
+    sec["empty"] = "Slack analysis did not finish."
+    sec["note"] = "Run Planner again. These threads were not judged."
 
 
 _OURS_WHO_RE = re.compile(r"salesforce support response", re.I)

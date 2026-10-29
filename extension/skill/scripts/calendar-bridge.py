@@ -4499,10 +4499,14 @@ def _parse_slack_search(
         if not keep_bots and _slack_hit_is_bot(item, chunk):
             continue
         if cid[:1] in "CG" and not re.search(r"\bDM\b", channel, re.I):
-            # A mention search already asked Slack for this engineer. The hit text
-            # often prints the display name, not <@id>, and a later reply may not
-            # repeat the mention. Keep the thread and open the parent.
-            involved = mentioned or (_slack_user_in_hit(chunk, involved_user) if involved_user else False)
+            # Channel membership is not a link. A mention search also returns
+            # the messages around the mention. Keep a channel hit only when
+            # this engineer is in that message.
+            involved = _slack_user_in_hit(chunk, involved_user) if involved_user else False
+            if not involved and isinstance(data, dict):
+                name = str(data.get("name") or "").strip()
+                if len(name) >= 5 and re.search(re.escape(name), chunk or "", re.I):
+                    involved = True
             bot_keep = keep_bots and bool(
                 re.search(
                     r"15 Minute SLA Warning|Work Notifier|has an SLO due|Out of SLO|long running category",
@@ -4540,7 +4544,6 @@ def _slack_search_args(query: str, *, unread: bool = False, mentions: bool = Fal
         args["channel_types"] = "im,mpim"
     else:
         args["only_my_channels"] = True
-        args["include_context"] = True
         args["_mentioned"] = True
     if after and "after:" not in filters:
         args["filters"] = f"{filters} after:{after}".strip()
@@ -7558,39 +7561,139 @@ def _inbox_repair_prompt(gaps: list[str]) -> str:
     )
 
 
-def classify_inbox(run_cli) -> bool:
-    """Mandatory Slack and Gmail analysis. The page shows only the kept rows."""
+def _inbox_clip_blocks(text: str) -> list[str]:
+    blocks = re.split(r"(?=^## (?:slack|mail) )", str(text or ""), flags=re.M)
+    return [block.strip() for block in blocks if block.strip().startswith("## ")]
+
+
+def _load_reviewed_inbox(path: pathlib.Path) -> dict | None:
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if isinstance(loaded, dict) and loaded.get("inboxReviewed") is True:
+        return loaded
+    return None
+
+
+def _merge_inbox_payloads(payloads: list[dict]) -> dict:
+    slack_items: list[dict] = []
+    mail_groups: dict[str, list] = {"Not opened": [], "Needs a reply": []}
+    seen: set[str] = set()
+
+    def take_slack(it: object) -> None:
+        if not isinstance(it, dict):
+            return
+        ident = str(it.get("id") or "").strip()
+        if not ident or ident in seen:
+            return
+        seen.add(ident)
+        slack_items.append(it)
+
+    for payload in payloads:
+        slack = payload.get("slack") if isinstance(payload.get("slack"), dict) else {}
+        for it in slack.get("items") or []:
+            take_slack(it)
+        for grp in slack.get("groups") or []:
+            if isinstance(grp, dict):
+                for it in grp.get("items") or []:
+                    take_slack(it)
+        mail = payload.get("mail") if isinstance(payload.get("mail"), dict) else {}
+        for grp in mail.get("groups") or []:
+            if not isinstance(grp, dict):
+                continue
+            title = str(grp.get("title") or "")
+            if title not in mail_groups:
+                continue
+            for it in grp.get("items") or []:
+                if isinstance(it, dict):
+                    mail_groups[title].append(it)
+    mail_out = [
+        {"title": title, "items": items}
+        for title, items in mail_groups.items()
+        if items
+    ]
+    return {"inboxReviewed": True, "slack": {"items": slack_items, "groups": []}, "mail": {"groups": mail_out}}
+
+
+def _classify_inbox_batch(run_cli, blocks: list[str], index: int, total: int) -> dict | None:
+    """One model pass over a slice of clips. The whole inbox does not fit in one write."""
     global PLAN_SYSTEM_OVERRIDE
+    out = pathlib.Path(f"/tmp/plan-inbox-batch-{index}.json")
+    src = pathlib.Path(f"/tmp/planner-inbox-batch-{index}.txt")
+    main = pathlib.Path("/tmp/plan-inbox.json")
+    src.write_text("\n\n".join(blocks).strip() + "\n", encoding="utf-8")
+    for path in (out, main):
+        try:
+            path.unlink()
+        except OSError:
+            pass
+    system_text = INBOX_CLASSIFY_SYSTEM.replace("/tmp/plan-inbox.json", str(out))
     system = pathlib.Path("/tmp/planner-inbox-system.md")
-    system.write_text(INBOX_CLASSIFY_SYSTEM + "\n", encoding="utf-8")
+    system.write_text(system_text + "\n", encoding="utf-8")
     PLAN_SYSTEM_OVERRIDE = system
-    append_plan_step(kind="log", label="Analyzing Slack and Gmail")
+    prompt = (
+        f"This is Slack and Gmail batch {index} of {total}. "
+        f"Read only {src}. Classify every ## block in that file. "
+        "Drop a thread that does not still need this engineer. "
+        f"Write only {out}. Then stop.\n"
+    )
+    append_plan_step(kind="log", label=f"Slack batch {index} of {total} · {len(blocks)} clips")
     try:
-        pathlib.Path("/tmp/plan-inbox.json").unlink()
-    except OSError:
-        pass
-    try:
-        run_cli(prompt=INBOX_CLASSIFY_SYSTEM + "\n\n" + inbox_classify_prompt(), timeout_sec=4 * 60)
+        run_cli(prompt=system_text + "\n\n" + prompt, timeout_sec=4 * 60)
     except OSError as exc:
-        append_plan_step(kind="log", label="Slack and Gmail analysis could not start: " + clip(str(exc), 160))
+        append_plan_step(kind="log", label=f"Slack batch {index} could not start: " + clip(str(exc), 160))
+        return None
     finally:
         PLAN_SYSTEM_OVERRIDE = None
-    ready = False
-    loaded: dict = {}
+    loaded = _load_reviewed_inbox(out) or _load_reviewed_inbox(main)
+    if loaded is None:
+        append_plan_step(kind="log", label=f"Slack batch {index} of {total} did not finish")
+    return loaded
+
+
+def classify_inbox(run_cli) -> bool:
+    """Mandatory Slack and Gmail analysis, in batches the model can finish."""
+    global PLAN_SYSTEM_OVERRIDE
     try:
-        loaded = json.loads(pathlib.Path("/tmp/plan-inbox.json").read_text(encoding="utf-8"))
-        ready = isinstance(loaded, dict) and loaded.get("inboxReviewed") is True
-    except (OSError, json.JSONDecodeError):
-        ready = False
-    gaps: list[str] = []
-    if ready:
-        try:
-            inbox_text = PLANNER_INBOX_TXT.read_text(encoding="utf-8")
-        except OSError:
-            inbox_text = ""
-        gaps = _inbox_peek_gaps(loaded, inbox_text)
-    if ready and gaps:
+        text = PLANNER_INBOX_TXT.read_text(encoding="utf-8")
+    except OSError:
+        text = ""
+    blocks = _inbox_clip_blocks(text)
+    out = pathlib.Path("/tmp/plan-inbox.json")
+    if not blocks:
+        out.write_text(
+            json.dumps({"inboxReviewed": True, "slack": {"items": [], "groups": []}, "mail": {"groups": []}}) + "\n",
+            encoding="utf-8",
+        )
+        append_plan_step(kind="log", label="Slack and Gmail filtered")
+        return True
+    size = 16
+    batches = [blocks[i : i + size] for i in range(0, len(blocks), size)]
+    append_plan_step(
+        kind="log",
+        label=f"Analyzing Slack and Gmail · {len(blocks)} clips · {len(batches)} batches",
+    )
+    payloads: list[dict] = []
+    for index, batch in enumerate(batches, 1):
+        loaded = _classify_inbox_batch(run_cli, batch, index, len(batches))
+        if loaded is None:
+            loaded = _classify_inbox_batch(run_cli, batch, index, len(batches))
+        if loaded is None:
+            append_plan_step(kind="log", label="Slack and Gmail analysis did not finish")
+            try:
+                out.unlink()
+            except OSError:
+                pass
+            return False
+        payloads.append(loaded)
+    merged = _merge_inbox_payloads(payloads)
+    gaps = _inbox_peek_gaps(merged, text)
+    if gaps:
         append_plan_step(kind="log", label="Slack and Mail peek incomplete. Asking the model again.")
+        out.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
+        system = pathlib.Path("/tmp/planner-inbox-system.md")
+        system.write_text(INBOX_CLASSIFY_SYSTEM + "\n", encoding="utf-8")
         PLAN_SYSTEM_OVERRIDE = system
         try:
             run_cli(prompt=_inbox_repair_prompt(gaps), timeout_sec=3 * 60)
@@ -7598,16 +7701,12 @@ def classify_inbox(run_cli) -> bool:
             append_plan_step(kind="log", label="Slack and Mail peek retry could not start: " + clip(str(exc), 160))
         finally:
             PLAN_SYSTEM_OVERRIDE = None
-        try:
-            loaded = json.loads(pathlib.Path("/tmp/plan-inbox.json").read_text(encoding="utf-8"))
-            ready = isinstance(loaded, dict) and loaded.get("inboxReviewed") is True
-        except (OSError, json.JSONDecodeError):
-            ready = False
-    if ready:
-        append_plan_step(kind="log", label="Slack and Gmail filtered")
-        return True
-    append_plan_step(kind="log", label="Slack and Gmail analysis did not finish")
-    return False
+        repaired = _load_reviewed_inbox(out)
+        if repaired is not None:
+            merged = repaired
+    out.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
+    append_plan_step(kind="log", label="Slack and Gmail filtered")
+    return True
 
 
 def install_today_plan(run_cli) -> None:
