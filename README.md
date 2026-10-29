@@ -1,6 +1,6 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **0.2.17.1 beta**.
+Chrome extension for an engineer’s shift. Version **0.2.18.1 beta**.
 
 ## Install
 
@@ -47,7 +47,18 @@ Git and Python 3 must already be on this computer. This package does not install
 
 6. In that browser, turn on **Developer mode**, click **Load unpacked**, and choose the folder it printed.
 
-7. Click the HeadStart toolbar icon. Enter the Express token, then choose the model and the runner.
+7. Click the HeadStart toolbar icon.
+
+## First run
+
+Open HeadStart.
+
+1. For the Express token, click **Use DevBar**, or let it fill in if it is already on this computer.
+2. Pick the model and the runner.
+3. Sign in to OrgCS, GUS, Slack, Gmail, and Calendar only if AI Suite has not already done that.
+4. Click **Run Planner**.
+
+The same steps are on the [HeadStart canvas](https://salesforce.enterprise.slack.com/docs/T01G0063H29/F0C3D408Y4V).
 
 If the bridge has stopped, double-click the installer again. In the HeadStart folder it is inside `setup/`.
 
