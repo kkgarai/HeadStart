@@ -2931,28 +2931,19 @@ def mcp_call(name: str, arguments: dict) -> str:
     A fetch never opens a browser.
     """
     suite = aisuite_google_live()
-    dx_first = _dx_session_ready() or _GOOGLE_DX_OK or _dx_google_remembered() or not suite
-    dx_err = ""
-    if dx_first:
+    http_err = ""
+    if suite:
         try:
-            return dx_google_tools_call(name, arguments, timeout=45)
+            return google_workspace_call(name, arguments)
         except Exception as exc:
-            dx_err = str(exc).strip()
-            if not suite:
-                raise RuntimeError(dx_err or "Google login is not usable") from exc
+            global _GOOGLE_HTTP_DEAD
+            _GOOGLE_HTTP_DEAD = False
+            http_err = str(exc).strip()
     try:
-        return google_workspace_call(name, arguments)
-    except Exception as primary:
-        global _GOOGLE_HTTP_DEAD
-        _GOOGLE_HTTP_DEAD = False
-        _forget_failed_dx_checks()
-        if not dx_err:
-            try:
-                return dx_google_tools_call(name, arguments, timeout=45)
-            except Exception as exc:
-                dx_err = str(exc).strip()
-        detail = dx_err or str(primary).strip() or "Google Workspace did not answer"
-        raise RuntimeError(detail) from primary
+        return dx_google_tools_call(name, arguments, timeout=12)
+    except Exception as exc:
+        detail = http_err or str(exc).strip() or "Google Workspace did not answer"
+        raise RuntimeError(detail) from exc
 
 
 def mcp_http_ready(cfg: dict) -> bool:
@@ -13344,24 +13335,14 @@ def fill_gus_work(seeded: dict, rows: list) -> None:
                 ):
                     take_work(rec, "orgcs-related")
             lap_rows = _append_lap_rows(nums, case_ids, candidates, digest_lines)
-            inv_n = 0
-            for item in work_by_id.values():
-                rtype = str(item.get("recordType") or "")
-                role = str(item.get("role") or "")
-                if "investigat" not in rtype.lower():
-                    continue
-                if not (_gus_role_has(role, "support-contact") or _gus_role_has(role, "follow")):
-                    continue
-                cutoff = inbox_cutoff(str(seeded.get("timezone") or ""))
-                if not _modified_since(str(item.get("modified") or ""), cutoff):
-                    continue
-                if inv_n >= 6:
-                    break
-                inv_n += 1
+            n_updates = 0
+            for item in list(work_by_id.values())[:8]:
                 note = gus_chatter_clip(str(item.get("workId") or ""), tracked=True)
                 if note:
                     item["update"] = note
                     _attach_work_peek(item)
+                    n_updates += 1
+            append_plan_step(kind="log", label=f"GUS updates · {n_updates}")
             digest_lines.insert(2, "- investigation SLA fields are copied as stored. LAP rows have start and end.")
             for item in list(work_by_id.values())[:40]:
                 digest_lines.append(f"## work {item.get('name') or item.get('workId')}")
