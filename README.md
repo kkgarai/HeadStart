@@ -1,6 +1,6 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **0.2.16.1 beta**.
+Chrome extension for an engineer’s shift. Version **0.2.17.1 beta**.
 
 ## Install
 
