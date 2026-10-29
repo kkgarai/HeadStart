@@ -5,6 +5,10 @@ if exist "%~dp0manifest.json" if exist "%~dp0setup-headstart.py" (
   call :runpy "%~dp0setup-headstart.py"
   goto finish
 )
+if exist "%~dp0..\manifest.json" if exist "%~dp0setup-headstart.py" (
+  call :runpy "%~dp0setup-headstart.py"
+  goto finish
+)
 where git >nul 2>&1
 if errorlevel 1 (
   echo Git is required.

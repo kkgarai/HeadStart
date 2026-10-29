@@ -1,7 +1,17 @@
 #!/bin/bash
 cd "$(dirname "$0")" || exit 1
-if [ -f "$PWD/manifest.json" ] && [ -f "$PWD/setup-headstart.py" ]; then
-  python3 "$PWD/setup-headstart.py"
+here="$PWD"
+root=""
+py=""
+if [ -f "$here/manifest.json" ] && [ -f "$here/setup-headstart.py" ]; then
+  root="$here"
+  py="$here/setup-headstart.py"
+elif [ -f "$here/../manifest.json" ] && [ -f "$here/setup-headstart.py" ]; then
+  root="$(cd "$here/.." && pwd)"
+  py="$here/setup-headstart.py"
+fi
+if [ -n "$root" ]; then
+  python3 "$py"
   status=$?
 else
   if ! command -v python3 >/dev/null 2>&1; then
