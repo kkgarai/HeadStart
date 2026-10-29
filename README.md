@@ -1,6 +1,6 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **0.2.15.0 beta**.
+Chrome extension for an engineer’s shift. Version **0.2.16.0 beta**.
 
 ## Install
 
@@ -43,7 +43,7 @@ Git and Python 3 must already be on this computer. This package does not install
 
    Run `chmod +x "Setup Linux.sh"`, then double-click it again.
 
-5. Choose a browser when the installer asks. It downloads the main branch into `~/HeadStart` (`%USERPROFILE%\HeadStart` on Windows), registers the planner host, and opens that browser’s extensions page. The folder it prints contains `manifest.json`.
+5. If the installer asks which browser, pick one. It installs HeadStart in your home folder and opens that browser’s extensions page.
 
 6. In that browser, turn on **Developer mode**, click **Load unpacked**, and choose the folder it printed.
 
