@@ -2101,8 +2101,17 @@ def _dx_rpc_locked(proc: subprocess.Popen, method: str, params: dict, timeout: f
 
 
 def _dx_server_names() -> tuple[str, ...]:
-    # One Google login. google-workspace-rw is the Sign in button; some Macs only have google-workspace.
-    return ("google-workspace-rw", "google-workspace")
+    # DevBar serves google_workspace. google-workspace-rw is only the Sign in button.
+    return ("google_workspace", "google-workspace-rw", "google-workspace")
+
+
+def _devbar_proxy_up() -> bool:
+    """DevBar's local proxy. The Sign in button's calendars are reached through it."""
+    try:
+        with socket.create_connection(("127.0.0.1", 13316), timeout=0.3):
+            return True
+    except OSError:
+        return False
 
 
 def _dx_sync_google_globals(slot: _DxSlot) -> None:
@@ -2123,8 +2132,11 @@ def _dx_ensure_slot(slot: _DxSlot, servers: tuple[str, ...], timeout: float, lab
         raise RuntimeError("DX adaptor is not installed on this machine")
     env = dict(os.environ)
     env.setdefault("MCP_ADAPTOR_ENV", "prod")
-    # DevBar's 13316 proxy is a session. Keyring tokens survive Chrome restart.
-    env["MCP_ADAPTOR_PASSTHROUGH"] = "off"
+    # DevBar on 13316 is the Sign in session. Keyring-only serve returns 404 for that login.
+    if label == "Google" and _devbar_proxy_up():
+        env["MCP_ADAPTOR_PASSTHROUGH"] = "on"
+    else:
+        env["MCP_ADAPTOR_PASSTHROUGH"] = "off"
     last = ""
     for server in servers:
         if not server:
