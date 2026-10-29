@@ -12790,8 +12790,11 @@ def _modified_since(raw: str, cutoff: datetime) -> bool:
     text = str(raw or "").strip()
     if not text:
         return False
+    text = text.replace("Z", "+00:00").replace(".000+0000", "+00:00")
+    if text.endswith("+0000"):
+        text = text[:-5] + "+00:00"
     try:
-        when = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        when = datetime.fromisoformat(text)
     except ValueError:
         return False
     if when.tzinfo is None:
@@ -12826,7 +12829,8 @@ def _rel_name(rec: dict, key: str) -> str:
     nested = rec.get(key)
     if isinstance(nested, dict):
         return str(nested.get("Name") or "").strip()
-    return ""
+    flat = str(rec.get(key + ".Name") or "").strip()
+    return flat
 
 
 def fill_orgcs_ir_and_related(seeded: dict, rows: list) -> None:
