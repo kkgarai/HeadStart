@@ -15,14 +15,37 @@ if errorlevel 1 (
   set "status=1"
   goto finish
 )
+set "branch=dev"
+set "repo=https://gitlab.com/kkgarai/HeadStart.git"
 set "dest=%USERPROFILE%\HeadStart"
 if not exist "%dest%\.git" (
-  git clone --branch dev --single-branch https://github.com/kkgarai/HeadStart.git "%dest%"
+  git clone --branch %branch% --single-branch %repo% "%dest%"
   if errorlevel 1 (
     set "status=1"
     goto finish
   )
+  goto runsetup
 )
+git -C "%dest%" remote get-url origin > "%TEMP%\headstart-origin.txt"
+findstr /I /C:"kkgarai/HeadStart" "%TEMP%\headstart-origin.txt" >nul
+if not errorlevel 1 git -C "%dest%" remote set-url origin %repo%
+del "%TEMP%\headstart-origin.txt" >nul 2>&1
+git -C "%dest%" fetch origin %branch%
+if errorlevel 1 (
+  set "status=1"
+  goto finish
+)
+git -C "%dest%" checkout %branch%
+if errorlevel 1 (
+  set "status=1"
+  goto finish
+)
+git -C "%dest%" pull --ff-only origin %branch%
+if errorlevel 1 (
+  set "status=1"
+  goto finish
+)
+:runsetup
 call :runpy "%dest%\setup-headstart.py"
 goto finish
 

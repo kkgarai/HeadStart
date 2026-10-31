@@ -1,6 +1,6 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **1.0.0**.
+Chrome extension for an engineer’s shift. Version **1.1.1**.
 
 It brings cases, GUS, Slack, mail, and the calendar onto one page for the shift. You run it at the start, mid-day, and before you log off.
 
@@ -27,7 +27,7 @@ Git and Python 3 must already be on this computer. This package does not install
 
 1. Download the zip. Do not clone the repository. Do not download one installer file on its own.
 
-[![Download](https://img.shields.io/badge/Download-HeadStart--Setup.zip-2ea44f?style=for-the-badge)](https://headstart-setup.netlify.app/HeadStart-Setup.zip)
+[![Download](https://img.shields.io/badge/Download-HeadStart--Setup.zip-2ea44f?style=for-the-badge)](https://headstart-setup.netlify.app/dev/HeadStart-Setup.zip)
 
 2. Unzip it. The zip has one installer for each computer.
 
@@ -106,7 +106,7 @@ This host name is shared with any other HeadStart on the same computer. After un
 
 **Update** appears on the extension bar when a newer version is available for this copy. Click it. The extension reloads, and the bridge starts from that version. Done marks stay on this computer.
 
-If this folder is on the Desktop, in Documents, or in Downloads, double-click the installer once. Chrome cannot read those folders. The installer records the GitHub branch that Update follows.
+If this folder is on the Desktop, in Documents, or in Downloads, double-click the installer once. Chrome cannot read those folders. The installer records the branch that Update follows.
 
 ## What you still set up yourself
 

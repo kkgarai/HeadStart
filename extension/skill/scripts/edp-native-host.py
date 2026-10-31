@@ -582,7 +582,7 @@ def recorded_update_branch() -> str:
     branch = str(data.get("branch") or "").strip()
     if branch.startswith("origin/"):
         branch = branch[len("origin/") :]
-    if not branch or branch in ("HEAD", "main", "master") or not re.fullmatch(r"[A-Za-z0-9._/-]+", branch):
+    if not branch or branch == "HEAD" or not re.fullmatch(r"[A-Za-z0-9._/-]+", branch):
         return ""
     if branch.startswith("/") or ".." in branch.split("/"):
         return ""
@@ -687,22 +687,30 @@ def folder_readable(root: pathlib.Path) -> bool:
         return False
 
 
-def github_raw_manifest(remote: str, branch: str) -> str:
+def remote_raw_manifest(remote: str, branch: str) -> str:
     remote = (remote or "").strip()
     if remote.endswith(".git"):
         remote = remote[:-4]
     owner_repo = ""
-    if remote.startswith("git@github.com:"):
+    if remote.startswith("git@gitlab.com:"):
+        owner_repo = remote.split(":", 1)[1]
+    elif "gitlab.com/" in remote:
+        owner_repo = remote.split("gitlab.com/", 1)[1]
+    elif remote.startswith("git@github.com:"):
         owner_repo = remote.split(":", 1)[1]
     elif "github.com/" in remote:
         owner_repo = remote.split("github.com/", 1)[1]
     owner_repo = owner_repo.strip("/")
+    on_gitlab = remote.startswith("git@gitlab.com:") or "gitlab.com/" in remote
+    if owner_repo.lower() == "kkgarai/headstart":
+        owner_repo = "kkgarai/HeadStart"
+        on_gitlab = True
     branch = (branch or "").strip()
     if branch.startswith("origin/"):
         branch = branch[len("origin/") :]
-    if not owner_repo or not branch or "/" not in owner_repo:
+    if not on_gitlab or not owner_repo or not branch or "/" not in owner_repo:
         return ""
-    url = f"https://raw.githubusercontent.com/{owner_repo}/{branch}/manifest.json"
+    url = f"https://gitlab.com/{owner_repo}/-/raw/{branch}/manifest.json"
     try:
         with urllib.request.urlopen(url, timeout=20) as resp:
             return manifest_version_text(resp.read().decode("utf-8", "replace"))
@@ -717,11 +725,11 @@ def saved_remote_version() -> str:
         return ""
     if not isinstance(data, dict):
         return ""
-    return github_raw_manifest(str(data.get("remote") or ""), str(data.get("branch") or ""))
+    return remote_raw_manifest(str(data.get("remote") or ""), str(data.get("branch") or ""))
 
 
 def remember_update_source(root: pathlib.Path) -> None:
-    """Record the GitHub branch this clone follows. Chrome cannot read Desktop, Documents, or Downloads."""
+    """Record the branch this clone follows. Chrome cannot read Desktop, Documents, or Downloads."""
     try:
         remote = subprocess.check_output(
             ["git", "-C", str(root), "remote", "get-url", "origin"],
