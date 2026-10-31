@@ -21,9 +21,25 @@ else
     echo "Git is required."
     status=1
   else
+    branch="main"
+    repo="https://gitlab.com/kkgarai/HeadStart.git"
     dest="$HOME/HeadStart"
     if [ ! -d "$dest/.git" ]; then
-      git clone --branch main --single-branch https://github.com/kkgarai/HeadStart.git "$dest" || status=$?
+      git clone --branch "$branch" --single-branch "$repo" "$dest" || status=$?
+    else
+      url=$(git -C "$dest" remote get-url origin 2>/dev/null || true)
+      case "$url" in
+        *kkgarai/HeadStart*) git -C "$dest" remote set-url origin "$repo" || status=$? ;;
+      esac
+      if [ -z "${status:-}" ]; then
+        git -C "$dest" fetch origin "$branch" || status=$?
+      fi
+      if [ -z "${status:-}" ]; then
+        git -C "$dest" checkout "$branch" || status=$?
+      fi
+      if [ -z "${status:-}" ]; then
+        git -C "$dest" pull --ff-only origin "$branch" || status=$?
+      fi
     fi
     if [ -z "${status:-}" ]; then
       python3 "$dest/setup-headstart.py"

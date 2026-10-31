@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """HeadStart setup demo.
 
-Detects this computer, asks which installed browser to use, clones the dev
-branch when this file is not already inside a checkout, registers the native
-host, and opens that browser's extensions page.
+Detects this computer, asks which installed browser to use, clones this
+branch when this file is not already inside a checkout, then fast-forwards
+that same branch on later runs. It registers the native host and opens that
+browser's extensions page.
 
 Chrome still needs one click: Developer mode, then Load unpacked, on the
 folder this script prints.
@@ -16,7 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO = "https://github.com/kkgarai/HeadStart.git"
+REPO = "https://gitlab.com/kkgarai/HeadStart.git"
 BRANCH = "main"
 
 
@@ -52,9 +53,44 @@ def ensure_tools() -> None:
         raise SystemExit("Required and not found: " + ", ".join(missing))
 
 
+def canon_repo(url: str) -> str:
+    text = (url or "").strip().rstrip("/")
+    if text.endswith(".git"):
+        text = text[:-4]
+    return text
+
+
+def point_origin(dest: Path) -> None:
+    result = run(["git", "-C", str(dest), "remote", "get-url", "origin"], capture_output=True, text=True)
+    url = (result.stdout or "").strip()
+    if "kkgarai/HeadStart" not in url or canon_repo(url) == canon_repo(REPO):
+        return
+    if run(["git", "-C", str(dest), "remote", "set-url", "origin", REPO]).returncode != 0:
+        raise SystemExit("Could not set the repository address.")
+
+
+def update_checkout(dest: Path) -> None:
+    point_origin(dest)
+    print(f"Updating {dest} ({BRANCH})")
+    if run(["git", "-C", str(dest), "fetch", "origin", BRANCH]).returncode != 0:
+        raise SystemExit("Could not fetch.")
+    if run(["git", "-C", str(dest), "checkout", BRANCH]).returncode != 0:
+        raise SystemExit("Could not check out " + BRANCH + ".")
+    if run(["git", "-C", str(dest), "pull", "--ff-only", "origin", BRANCH]).returncode != 0:
+        raise SystemExit("Could not fast-forward " + BRANCH + ".")
+
+
 def ensure_checkout() -> Path:
     here = this_checkout()
     if here is not None:
+        ensure_tools()
+        if os.environ.get("HEADSTART_SETUP_UPDATED") != "1":
+            update_checkout(here)
+            os.environ["HEADSTART_SETUP_UPDATED"] = "1"
+            script = here / "setup" / "setup-headstart.py"
+            if not script.is_file():
+                script = here / "setup-headstart.py"
+            os.execv(sys.executable, [sys.executable, str(script), *sys.argv[1:]])
         return here
     ensure_tools()
     dest = clone_dest()
@@ -66,13 +102,7 @@ def ensure_checkout() -> Path:
         if result.returncode != 0:
             raise SystemExit("Clone failed.")
     else:
-        print(f"Updating {dest} ({BRANCH})")
-        if run(["git", "-C", str(dest), "fetch", "origin", BRANCH]).returncode != 0:
-            raise SystemExit("Could not fetch.")
-        if run(["git", "-C", str(dest), "checkout", BRANCH]).returncode != 0:
-            raise SystemExit("Could not check out " + BRANCH + ".")
-        if run(["git", "-C", str(dest), "pull", "--ff-only", "origin", BRANCH]).returncode != 0:
-            raise SystemExit("Could not fast-forward " + BRANCH + ".")
+        update_checkout(dest)
     script = dest / "setup" / "setup-headstart.py"
     if not script.is_file():
         script = dest / "setup-headstart.py"
