@@ -8,7 +8,7 @@ Git and Python 3 must already be on this computer. This package does not install
 
 1. Download the zip. Do not clone the repository. Do not download one installer file on its own.
 
-[![Download](https://img.shields.io/badge/Download-HeadStart--Setup.zip-2ea44f?style=for-the-badge)](https://github.com/kkgarai/HeadStart/releases/download/setup-main/HeadStart-Setup.zip)
+[![Download](https://img.shields.io/badge/Download-HeadStart--Setup.zip-2ea44f?style=for-the-badge)](https://headstart-setup.netlify.app/HeadStart-Setup.zip)
 
 2. Unzip it. The zip has one installer for each computer.
 
