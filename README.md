@@ -1,6 +1,25 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **0.2.19.1 beta**.
+Chrome extension for an engineer’s shift. Version **0.2.19.2 beta**.
+
+It brings cases, GUS, Slack, mail, and the calendar onto one page for the shift. You run it at the start, mid-day, and before you log off.
+
+## What the installer does
+
+The zip holds one small launcher for each computer: `Setup Mac.command`, `Setup Windows.bat`, or `Setup Linux.sh`. A double-click starts `setup-headstart.py`. That program is the installer for this project. A person runs it only after they download the zip from this project.
+
+It does four things:
+
+1. It checks that Git and Python 3 are already on the computer. It does not install them.
+2. It downloads this repository into the home folder: `~/HeadStart` on Mac and Linux, and `%USERPROFILE%\HeadStart` on Windows.
+3. It registers a local helper for the browser already on that computer. The helper serves the planner page on this machine. It does not keep running after the browser quits. On a Mac it also adds a login helper for that same purpose.
+4. It opens that browser’s extensions page and prints the folder to load. The folder contains `manifest.json`.
+
+It does not change the operating system’s security settings. It does not install a browser. It does not run until the person who downloaded the zip starts it. It does not read a password. The Express token, OrgCS, Slack, and Google stay on that computer.
+
+macOS, Windows, and Linux ask before a downloaded program runs. That question is the operating system confirming the file you just downloaded. HeadStart’s installer is that file. The steps below are how each system lets you open a program you downloaded yourself.
+
+The uninstaller removes that local helper only. It does not delete the HeadStart folder, and it does not remove the extension from the browser.
 
 ## Install
 
