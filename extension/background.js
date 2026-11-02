@@ -627,13 +627,10 @@ function nativeMessage(payload) {
 }
 
 async function rememberedShiftEnd(snap) {
-  const end = Number(snap && snap.shiftEndMs) || 0;
-  if (end) {
-    await chrome.storage.local.set({ edpShiftEndMs: end });
-    return end;
-  }
-  const stored = await chrome.storage.local.get(["edpShiftEndMs"]);
-  return Number(stored.edpShiftEndMs) || 0;
+  // A previous run must not keep ringing. The open plan is the only clock.
+  await chrome.storage.local.remove("edpShiftEndMs");
+  if (!snap || snap.logoutAlert !== true) return 0;
+  return Number(snap.shiftEndMs) || 0;
 }
 
 async function fireLogoutPending(end) {

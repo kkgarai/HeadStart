@@ -3213,10 +3213,12 @@ def unpublished_page_html() -> bytes:
 
 
 def unpublished_snapshot() -> dict:
-    """Start-page status. Logout still receives the shift end from the last plan."""
+    """Start-page status. No planner run, so the logout chime stays off."""
     out = {
         "ok": True,
         "unpublished": True,
+        "logoutAlert": False,
+        "shiftEndMs": 0,
         "needYou": 0,
         "openCases": 0,
         "reminders": [],
@@ -3233,12 +3235,7 @@ def unpublished_snapshot() -> dict:
     out["generatedAt"] = data.get("generatedAt") or ""
     out["stamp"] = data.get("stamp") or ""
     out["timezone"] = data.get("timezone") or ""
-    out["shiftEnd"] = data.get("shiftEnd") or ""
-    try:
-        now, _ = shift_now(data)
-        out["shiftEndMs"] = shift_logout_ms(data, now)
-    except Exception:
-        out["shiftEndMs"] = 0
+    out["shiftEnd"] = ""
     return out
 
 
@@ -9320,6 +9317,39 @@ def briefing_is_today(data: dict) -> bool:
     return timedelta(minutes=-5) <= age <= PLAN_FRESH
 
 
+LOGOUT_PLAN_WINDOW = timedelta(hours=20)
+
+
+def logout_alert_ms(data: dict, now: datetime | None = None) -> int:
+    """Chime only after a planner run this shift, at that user's Assembled or OrgCS logout.
+
+    The 8:00–5:00 page fallback is not a logout time. A saved plan from another
+    shift does not arm today's chime.
+    """
+    if not isinstance(data, dict):
+        return 0
+    source = str(data.get("shiftHoursFrom") or "").strip()
+    if source not in ("assembled", "orgcs"):
+        return 0
+    if now is None or now.tzinfo is None:
+        try:
+            now, _ = shift_now(data)
+        except Exception:
+            return 0
+    end_ms = shift_logout_ms(data, now)
+    if not end_ms:
+        return 0
+    generated = plan_generated_at(data)
+    if generated is None:
+        return 0
+    generated_ms = int(generated.timestamp() * 1000)
+    if generated_ms > end_ms:
+        return 0
+    if end_ms - generated_ms > int(LOGOUT_PLAN_WINDOW.total_seconds() * 1000):
+        return 0
+    return end_ms
+
+
 def page_generation_path() -> pathlib.Path:
     return PAGE.parent / ".page-generation"
 
@@ -14451,7 +14481,7 @@ def snapshot_payload() -> dict:
     else:
         summary_lines[-1] += " Still Open"
     pending["summary"] = "\n".join(summary_lines)
-    end_ms = shift_logout_ms(data, now)
+    end_ms = logout_alert_ms(data, now)
     return {
         "ok": True,
         "generatedAt": data.get("generatedAt"),
@@ -14459,6 +14489,7 @@ def snapshot_payload() -> dict:
         "timezone": tzname,
         "shiftEnd": data.get("shiftEnd") or "",
         "shiftEndMs": end_ms,
+        "logoutAlert": end_ms > 0,
         "pending": pending,
         "needYou": data.get("needYou"),
         "openCases": data.get("openCases"),
