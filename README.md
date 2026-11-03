@@ -1,19 +1,20 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **1.2.1**.
+Chrome extension for an engineer’s shift. Version **1.3.1**.
 
 It brings cases, GUS, Slack, mail, and the calendar onto one page for the shift. You run it at the start, mid-day, and before you log off.
 
 ## What the installer does
 
-The zip holds one small launcher for each computer: `Setup Mac.command`, `Setup Windows.bat`, or `Setup Linux.sh`. A double-click starts `setup-headstart.py`. That program is the installer for this project. A person runs it only after they download the zip from this project.
+The zip holds an installer and an uninstaller for each computer: `Setup Mac.command`, `Setup Windows.bat`, or `Setup Linux.sh`, and the matching uninstall file. A double-click starts `setup-headstart.py`. That program is the installer for this project. A person runs it only after they download the zip from this project.
 
-It does four things:
+It does five things:
 
 1. It checks that Git and Python 3 are already on the computer. It does not install them.
 2. It downloads this repository into the home folder: `~/HeadStart` on Mac and Linux, and `%USERPROFILE%\HeadStart` on Windows.
-3. It registers a local helper for the browser already on that computer. The helper serves the planner page on this machine. It does not keep running after the browser quits. On a Mac it also adds a login helper for that same purpose.
-4. It opens that browser’s extensions page and prints the folder to load. The folder contains `manifest.json`.
+3. It copies the installers and uninstallers from that download into the folder’s `setup` directory.
+4. It registers a local helper for the browser already on that computer. The helper serves the planner page on this machine. It does not keep running after the browser quits. On a Mac it also adds a login helper for that same purpose.
+5. It opens that browser’s extensions page and prints the folder to load. The folder contains `manifest.json`.
 
 It does not change the operating system’s security settings. It does not install a browser. It does not run until the person who downloaded the zip starts it. It does not read a password. The Express token, OrgCS, Slack, and Google stay on that computer.
 
@@ -29,7 +30,7 @@ Git and Python 3 must already be on this computer. This package does not install
 
 [![Download](https://img.shields.io/badge/Download-HeadStart--Setup.zip-2ea44f?style=for-the-badge)](https://headstart-setup.netlify.app/dev/HeadStart-Setup.zip)
 
-2. Unzip it. The zip has one installer for each computer.
+2. Unzip it. The zip has an installer and an uninstaller for each computer.
 
 3. Double-click the installer for this computer.
 
@@ -62,7 +63,7 @@ Git and Python 3 must already be on this computer. This package does not install
 
    Run `chmod +x "Setup Linux.sh"`, then double-click it again.
 
-5. If the installer asks which browser, pick one. It downloads HeadStart to `~/HeadStart` on Mac and Linux, and to `%USERPROFILE%\HeadStart` on Windows, then opens that browser’s extensions page.
+5. If the installer asks which browser, pick one. It downloads HeadStart to `~/HeadStart` on Mac and Linux, and to `%USERPROFILE%\HeadStart` on Windows, copies the installers and uninstallers into that folder’s `setup` directory, then opens that browser’s extensions page.
 
 6. In that browser, turn on **Developer mode**, click **Load unpacked**, and choose the folder it printed.
 

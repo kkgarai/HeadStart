@@ -80,6 +80,48 @@ def update_checkout(dest: Path) -> None:
         raise SystemExit("Could not fast-forward " + BRANCH + ".")
 
 
+LAUNCHERS = (
+    "Setup Mac.command",
+    "Setup Windows.bat",
+    "Setup Linux.sh",
+    "Install Mac.command",
+    "Install Windows.bat",
+    "Install Linux.sh",
+    "Uninstall Mac.command",
+    "Uninstall Windows.bat",
+    "Uninstall Linux.sh",
+)
+
+
+def place_launchers(root: Path) -> None:
+    """Copy the downloaded installers and uninstallers into this checkout."""
+    raw = os.environ.get("HEADSTART_LAUNCHER_DIR", "").strip()
+    if not raw:
+        return
+    src = Path(raw).expanduser().resolve()
+    dest = (root / "setup").resolve()
+    if not src.is_dir():
+        raise SystemExit(f"Installer folder is missing: {src}")
+    if src == dest:
+        return
+    dest.mkdir(parents=True, exist_ok=True)
+    found = False
+    for name in LAUNCHERS:
+        file = src / name
+        if not file.is_file():
+            continue
+        found = True
+        target = dest / name
+        if file.resolve() == target:
+            continue
+        shutil.copy2(file, target)
+        if os.name != "nt" and name.endswith((".command", ".sh")):
+            target.chmod(target.stat().st_mode | 0o111)
+    if not found:
+        raise SystemExit("The downloaded folder has no installers.")
+    print(f"Copied installers into {dest}")
+
+
 def ensure_checkout() -> Path:
     here = this_checkout()
     if here is not None:
@@ -91,6 +133,7 @@ def ensure_checkout() -> Path:
             if not script.is_file():
                 script = here / "setup-headstart.py"
             os.execv(sys.executable, [sys.executable, str(script), *sys.argv[1:]])
+        place_launchers(here)
         return here
     ensure_tools()
     dest = clone_dest()
