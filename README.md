@@ -1,6 +1,6 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **1.5.0**.
+Chrome extension for an engineer’s shift. Version **1.6.0**.
 
 ## Install
 
@@ -12,15 +12,15 @@ The installer and uninstaller files are not in this repository. They are only in
 
 [![Download](https://img.shields.io/badge/Download-HeadStart-2ea44f?style=for-the-badge)](https://headstart-kkg.netlify.app/)
 
-2. Unzip it. The zip has an installer and an uninstaller for each computer.
+2. Unzip it. The first time, double-click `Setup`, not `Install`.
 
-3. Double-click the installer for this computer.
+| This computer | First time | Later, if the helper is missing |
+|---|---|---|
+| Mac | `Setup Mac.command` | `Install Mac.command` |
+| Windows | `Setup Windows.bat` | `Install Windows.bat` |
+| Linux | `Setup Linux.sh` | `Install Linux.sh` |
 
-| This computer | File |
-|---|---|
-| Mac | `Setup Mac.command` |
-| Windows | `Setup Windows.bat` |
-| Linux | `Setup Linux.sh` |
+`Setup` downloads HeadStart and opens the extensions page. `Install` does not download anything. Use it only when the HeadStart folder is already there and the toolbar cannot start the helper.
 
 4. If the installer does not open the first time:
 

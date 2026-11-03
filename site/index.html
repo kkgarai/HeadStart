@@ -155,16 +155,18 @@
   <main>
     <section>
       <h2>Install</h2>
-      <p>Unzip it. The zip has an installer and an uninstaller for each computer. Do not download one of those files on its own.</p>
+      <p>Unzip it. The first time, double-click <span class="file">Setup</span>. Do not start with <span class="file">Install</span>.</p>
       <table>
-        <thead><tr><th>This computer</th><th>Double-click</th></tr></thead>
+        <thead><tr><th>This computer</th><th>First time</th></tr></thead>
         <tbody>
           <tr><td>Mac</td><td><span class="file">Setup Mac.command</span></td></tr>
           <tr><td>Windows</td><td><span class="file">Setup Windows.bat</span></td></tr>
           <tr><td>Linux</td><td><span class="file">Setup Linux.sh</span></td></tr>
         </tbody>
       </table>
-      <p>The installer checks for Git and Python 3, downloads HeadStart into your home folder, and copies these installers and uninstallers into that folder’s <span class="file">setup</span> directory. It then registers a local helper for the browser already on the computer and opens that browser’s extensions page.</p>
+      <p><span class="file">Setup</span> downloads HeadStart, copies these files into <span class="file">setup</span>, and opens the extensions page.</p>
+      <p><span class="file">Install</span> is only for later, when that folder is already on the computer and the toolbar cannot start the helper. It does not download anything. The files are <span class="file">Install Mac.command</span>, <span class="file">Install Windows.bat</span>, and <span class="file">Install Linux.sh</span>.</p>
+      <p><span class="file">Uninstall</span> removes the helper. It does not delete the HeadStart folder, and it does not remove the extension from the browser.</p>
       <p>The folder to load is <span class="file">~/HeadStart</span> on Mac and Linux, and <span class="file">%USERPROFILE%\HeadStart</span> on Windows. It contains <span class="file">manifest.json</span>.</p>
     </section>
     <section>
