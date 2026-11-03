@@ -257,7 +257,7 @@ async function saveNativeHelper() {
     setTimeout(() => URL.revokeObjectURL(objectUrl), 4000);
     setMissNote("Saved. Run the command in Terminal, then click the toolbar icon again.");
   } catch (_) {
-    setMissNote("Save failed. From the folder you loaded, open setup and double-click Install Mac.command, Install Windows.bat, or Install Linux.sh.");
+    setMissNote("Save failed. This folder is already loaded. Open setup and double-click Install Mac.command, Install Windows.bat, or Install Linux.sh. Install only registers the helper. Setup is the first download.");
   }
 }
 

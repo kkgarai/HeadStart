@@ -1,12 +1,12 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **1.5.1**.
+Chrome extension for an engineer’s shift. Version **1.6.1**.
 
 It brings cases, GUS, Slack, mail, and the calendar onto one page for the shift. You run it at the start, mid-day, and before you log off.
 
 ## What the installer does
 
-The zip holds an installer and an uninstaller for each computer: `Setup Mac.command`, `Setup Windows.bat`, or `Setup Linux.sh`, and the matching uninstall file. A double-click starts `setup-headstart.py`. That program is the installer for this project. A person runs it only after they download the zip from this project.
+The zip holds a Setup file, an Install file, and an uninstaller for each computer. Setup is the first time. Install is later, only if the folder is already there and the toolbar cannot start the helper. A double-click of Setup starts `setup-headstart.py`.
 
 It does five things:
 
@@ -32,15 +32,15 @@ Git and Python 3 must already be on this computer. This package does not install
 
 [![Download](https://img.shields.io/badge/Download-HeadStart--Setup.zip-2ea44f?style=for-the-badge)](https://headstart-setup.netlify.app/dev/HeadStart-Setup.zip)
 
-2. Unzip it. The zip has an installer and an uninstaller for each computer.
+2. Unzip it. The first time, double-click `Setup`, not `Install`.
 
-3. Double-click the installer for this computer.
+| This computer | First time | Later, if the helper is missing |
+|---|---|---|
+| Mac | `Setup Mac.command` | `Install Mac.command` |
+| Windows | `Setup Windows.bat` | `Install Windows.bat` |
+| Linux | `Setup Linux.sh` | `Install Linux.sh` |
 
-| This computer | File |
-|---|---|
-| Mac | `Setup Mac.command` |
-| Windows | `Setup Windows.bat` |
-| Linux | `Setup Linux.sh` |
+`Setup` downloads HeadStart and opens the extensions page. `Install` does not download anything. Use it only when the HeadStart folder is already there and the toolbar cannot start the helper.
 
 4. If the installer does not open the first time:
 

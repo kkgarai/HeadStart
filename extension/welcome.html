@@ -5,52 +5,136 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Get started</title>
   <style>
-    :root { color-scheme: light; }
+    :root {
+      color-scheme: light;
+      --bg: #efece4;
+      --card: #fffdf9;
+      --text: #1c1915;
+      --muted: #5e584f;
+      --line: #e4ddd2;
+      --accent: #0f5c3a;
+      --code: #f3efe7;
+    }
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #121417;
+      --card: #1e2228;
+      --text: #f4f1ea;
+      --muted: #c2bbb0;
+      --line: #343942;
+      --accent: #8dcfad;
+      --code: #16191d;
+    }
+    * { box-sizing: border-box; }
     body {
       margin: 0;
-      font: 16px/1.45 "Segoe UI", sans-serif;
-      background: #f4f6f9;
-      color: #181818;
+      font: 17px/1.5 "Segoe UI", "Helvetica Neue", sans-serif;
+      background: var(--bg);
+      color: var(--text);
     }
-    main { max-width: 720px; margin: 0 auto; padding: 40px 24px 64px; }
-    h1 { font-size: 28px; margin: 0 0 8px; }
-    h2 { font-size: 18px; margin: 28px 0 8px; }
-    p, li { margin: 0 0 8px; }
-    ol, ul { padding-left: 20px; }
-    .lead { color: #444; margin-bottom: 20px; }
+    main { max-width: 720px; margin: 0 auto; padding: 28px 24px 64px; }
+    .top { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+    .grow { flex: 1; }
+    h1 { font-size: 32px; margin: 0; letter-spacing: -0.02em; }
+    h2 { font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); margin: 28px 0 10px; }
+    p, li { margin: 0 0 10px; }
+    ol, ul { padding-left: 1.2em; }
+    .lead { color: var(--muted); margin: 8px 0 18px; }
+    code {
+      font-family: ui-monospace, Menlo, Consolas, monospace;
+      font-size: 0.88em;
+      background: var(--code);
+      padding: 1px 6px;
+      border-radius: 6px;
+    }
+    button.theme {
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 7px 13px;
+      font: 14px/1.2 "Segoe UI", sans-serif;
+      cursor: pointer;
+    }
+    section {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 18px 18px 8px;
+      margin: 14px 0;
+    }
   </style>
 </head>
 <body>
   <main>
-    <h1>HeadStart</h1>
-    <p class="lead">One page for this shift, from now until logout. A run takes 10–15 minutes.</p>
-    <h2>How to get started</h2>
-    <ol>
-      <li>Load this folder in Chrome. It is the folder with <code>manifest.json</code>.</li>
-      <li>Open the <code>setup</code> folder and double-click the installer for this computer once: <code>Install Mac.command</code>, <code>Install Windows.bat</code>, or <code>Install Linux.sh</code>. That registers the local bridge. After that, the toolbar starts it.</li>
-      <li>Click the toolbar icon. Paste your token once, then click Run Planner.</li>
-      <li>Run it at the start of the shift, again mid-day, and again before logout. Each run picks up from now.</li>
-    </ol>
-    <h2>Update and uninstall</h2>
-    <ul>
-      <li><strong>Update</strong> appears on the planner bar when a newer version is on the branch this copy follows. Click it. The extension reloads from that version. Done marks stay.</li>
-      <li><strong>Uninstall</strong> is a file in the <code>setup</code> folder, not a button on the page: <code>Uninstall Mac.command</code>, <code>Uninstall Windows.bat</code>, or <code>Uninstall Linux.sh</code>. It stops this copy's bridge and removes the host, its snapshots, and its cache. Then remove HeadStart in <code>chrome://extensions</code>. The cloned folder stays.</li>
-    </ul>
-    <h2>What is on the page</h2>
-    <ul>
-      <li><strong>Needs us now</strong> — burning work. High urgency, the customer is blocked, and the next step is ours.</li>
-      <li><strong>Follow-up due</strong> — a public update is owed. Quiet past the hold.</li>
-      <li><strong>Still watching</strong> — peek only. Not due a follow-up.</li>
-      <li><strong>Quick wins</strong> — under a few minutes. Batch these first.</li>
-      <li><strong>GUS</strong> — investigations you follow or own as Support Contact, plus LAP on your cases.</li>
-      <li><strong>Slack and Mail</strong> — what still needs your reply. Mark one Done and the next run leaves it off the page.</li>
-      <li><strong>Customer asked for a meeting</strong> — they asked to meet, in a comment or an email.</li>
-      <li><strong>Today's plan</strong> — the shift in time, through logout. Open time is the dotted gap.</li>
-      <li><strong>Before you log off</strong> — a close you already promised for today.</li>
-      <li><strong>Tomorrow, first thing</strong> — a close you already promised for the next working day.</li>
-    </ul>
-    <p>Each case line shows severity, status, and when you last posted an update. A new case, or a case with no update from you, says so.</p>
-    <p>Help opens the guide. Feedback opens the form. Logs is the run log. Copy it when you report an error.</p>
+    <div class="top">
+      <h1>HeadStart</h1>
+      <span class="grow"></span>
+      <button class="theme" type="button" id="theme" aria-pressed="false">Dark mode</button>
+    </div>
+    <p class="lead">This tab opens once, the first time you open the extension. The folder is already loaded.</p>
+    <section>
+      <h2>Do this now</h2>
+      <ol>
+        <li>Click the HeadStart toolbar icon.</li>
+        <li>For the Express token, click <strong>Use DevBar</strong>, or paste it once. Pick the model and the runner.</li>
+        <li>Click <strong>Run Planner</strong>. Run it at the start of the shift, again mid-day, and again before logout.</li>
+      </ol>
+    </section>
+    <section>
+      <h2>Setup and Install</h2>
+      <p><code>Setup</code> is the first download. <code>Setup Mac.command</code>, <code>Setup Windows.bat</code>, or <code>Setup Linux.sh</code> fetches HeadStart and opens the extensions page.</p>
+      <p><code>Install</code> is only if this folder is already loaded and the toolbar cannot start the helper. <code>Install Mac.command</code>, <code>Install Windows.bat</code>, or <code>Install Linux.sh</code> does not download anything. It only registers the helper.</p>
+    </section>
+    <section>
+      <h2>Update and uninstall</h2>
+      <ul>
+        <li><strong>Update</strong> appears on the toolbar when a newer version is on the branch this copy follows. Click it. Done marks stay.</li>
+        <li><strong>Uninstall</strong> is in the <code>setup</code> folder: <code>Uninstall Mac.command</code>, <code>Uninstall Windows.bat</code>, or <code>Uninstall Linux.sh</code>. It removes the helper. Then remove HeadStart in <code>chrome://extensions</code>. The folder stays.</li>
+        <li><strong>Help</strong> opens the guide. <strong>Feedback</strong> opens the form. <strong>Logs</strong> is the run log. Switch Logs to Verbose before Copy when you report an error.</li>
+      </ul>
+    </section>
+    <section>
+      <h2>What is on the page</h2>
+      <ul>
+        <li><strong>Needs us now</strong> — burning work. The customer is blocked, and the next step is ours.</li>
+        <li><strong>Follow-up due</strong> — a public update is owed. Quiet past the hold.</li>
+        <li><strong>Still watching</strong> — peek only. Not due a follow-up.</li>
+        <li><strong>Quick wins</strong> — under a few minutes. Batch these first.</li>
+        <li><strong>GUS</strong> — investigations you follow or own as Support Contact, plus LAP on your cases.</li>
+        <li><strong>Slack and Mail</strong> — what still needs your reply. Mark one Done and the next run leaves it off the page.</li>
+        <li><strong>Customer asked for a meeting</strong> — they asked to meet, in a comment or an email.</li>
+        <li><strong>Today's plan</strong> — the shift in time, through logout. Open time is the dotted gap.</li>
+        <li><strong>Before you log off</strong> — a close you already promised for today.</li>
+        <li><strong>Tomorrow, first thing</strong> — a close you already promised for the next working day.</li>
+      </ul>
+      <p>Each case line shows severity, status, and when you last posted an update. A new case, or a case with no update from you, says so.</p>
+    </section>
   </main>
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var button = document.getElementById("theme");
+      var stored = "";
+      try { stored = localStorage.getItem("headstart-theme") || ""; } catch (e) {}
+      function systemDark() {
+        return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      }
+      function apply(theme) {
+        var dark = theme === "dark" || (theme !== "light" && systemDark());
+        if (dark) root.setAttribute("data-theme", "dark");
+        else root.removeAttribute("data-theme");
+        button.textContent = dark ? "Light mode" : "Dark mode";
+        button.setAttribute("aria-pressed", dark ? "true" : "false");
+      }
+      apply(stored);
+      button.addEventListener("click", function () {
+        var dark = root.getAttribute("data-theme") === "dark";
+        var next = dark ? "light" : "dark";
+        try { localStorage.setItem("headstart-theme", next); } catch (e) {}
+        apply(next);
+      });
+    })();
+  </script>
 </body>
 </html>
