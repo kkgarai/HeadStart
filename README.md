@@ -1,6 +1,6 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **1.3.1**.
+Chrome extension for an engineer’s shift. Version **1.4.1**.
 
 It brings cases, GUS, Slack, mail, and the calendar onto one page for the shift. You run it at the start, mid-day, and before you log off.
 
@@ -21,6 +21,8 @@ It does not change the operating system’s security settings. It does not insta
 macOS, Windows, and Linux ask before a downloaded program runs. That question is the operating system confirming the file you just downloaded. HeadStart’s installer is that file. The steps below are how each system lets you open a program you downloaded yourself.
 
 The uninstaller removes that local helper only. It does not delete the HeadStart folder, and it does not remove the extension from the browser.
+
+The installer and uninstaller files are not stored in this repository. They come from the download and are copied into `setup/` on the computer.
 
 ## Install
 

@@ -43,7 +43,7 @@ else
     fi
     if [ -z "${status:-}" ]; then
       export HEADSTART_LAUNCHER_DIR="$here"
-      python3 "$dest/setup-headstart.py"
+      python3 "$here/setup-headstart.py"
       status=$?
     fi
   fi

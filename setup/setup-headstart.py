@@ -90,6 +90,7 @@ LAUNCHERS = (
     "Uninstall Mac.command",
     "Uninstall Windows.bat",
     "Uninstall Linux.sh",
+    "setup-headstart.py",
 )
 
 
@@ -128,11 +129,13 @@ def ensure_checkout() -> Path:
         ensure_tools()
         if os.environ.get("HEADSTART_SETUP_UPDATED") != "1":
             update_checkout(here)
+            place_launchers(here)
             os.environ["HEADSTART_SETUP_UPDATED"] = "1"
             script = here / "setup" / "setup-headstart.py"
             if not script.is_file():
                 script = here / "setup-headstart.py"
-            os.execv(sys.executable, [sys.executable, str(script), *sys.argv[1:]])
+            if script.is_file():
+                os.execv(sys.executable, [sys.executable, str(script), *sys.argv[1:]])
         place_launchers(here)
         return here
     ensure_tools()
@@ -146,6 +149,7 @@ def ensure_checkout() -> Path:
             raise SystemExit("Clone failed.")
     else:
         update_checkout(dest)
+    place_launchers(dest)
     script = dest / "setup" / "setup-headstart.py"
     if not script.is_file():
         script = dest / "setup-headstart.py"

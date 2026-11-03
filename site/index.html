@@ -9,108 +9,152 @@
   <style>
     :root {
       color-scheme: light;
-      --bg: #f4f6f9;
-      --card: #ffffff;
-      --text: #181818;
-      --muted: #5c6570;
-      --line: #e3e6ec;
-      --accent: #0b5cab;
-      --accent-text: #ffffff;
-      --code: #eef1f6;
-      --shadow: 0 1px 2px rgba(24, 24, 24, 0.06);
+      --bg: #efece4;
+      --bg-2: #f7f5f0;
+      --card: #fffdf9;
+      --text: #1c1915;
+      --muted: #5e584f;
+      --line: #e4ddd2;
+      --accent: #0f5c3a;
+      --code: #f3efe7;
+      --shadow: 0 10px 30px rgba(60, 42, 20, 0.06);
     }
     html[data-theme="dark"] {
       color-scheme: dark;
-      --bg: #1a1c1f;
-      --card: #24262b;
-      --text: #f3f4f6;
-      --muted: #b7bec8;
-      --line: #3a3e46;
-      --accent: #7cb6f5;
-      --accent-text: #0f1419;
-      --code: #1e2126;
+      --bg: #121417;
+      --bg-2: #181b20;
+      --card: #1e2228;
+      --text: #f4f1ea;
+      --muted: #c2bbb0;
+      --line: #343942;
+      --accent: #8dcfad;
+      --code: #16191d;
       --shadow: none;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font: 17px/1.5 "Segoe UI", "Helvetica Neue", sans-serif;
-      background: var(--bg);
+      font: 17px/1.55 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+      background:
+        radial-gradient(900px 320px at 50% -40px, rgba(15, 92, 58, 0.14), transparent 70%),
+        var(--bg);
       color: var(--text);
     }
-    header, main, footer { width: min(760px, calc(100% - 32px)); margin: 0 auto; }
-    header {
+    html[data-theme="dark"] body {
+      background:
+        radial-gradient(900px 320px at 50% -40px, rgba(141, 207, 173, 0.12), transparent 70%),
+        var(--bg);
+    }
+    .wrap { width: min(780px, calc(100% - 36px)); margin: 0 auto; }
+    header.bar {
       display: flex;
       align-items: center;
-      gap: 14px;
-      padding: 28px 0 8px;
+      gap: 12px;
+      padding: 22px 0 0;
     }
-    header img { width: 48px; height: 48px; border-radius: 10px; }
-    h1 { font-size: 32px; line-height: 1.15; margin: 0; }
+    header.bar img { width: 36px; height: 36px; border-radius: 9px; }
+    header.bar strong { font-size: 15px; letter-spacing: 0.04em; text-transform: uppercase; }
     .grow { flex: 1; }
     button.theme {
       border: 1px solid var(--line);
       background: var(--card);
       color: var(--text);
       border-radius: 999px;
-      padding: 8px 14px;
-      font: inherit;
+      padding: 7px 13px;
+      font: 14px/1.2 "Segoe UI", sans-serif;
       cursor: pointer;
     }
-    .lead { color: var(--muted); margin: 8px 0 0; }
+    button.theme:focus-visible, a.download:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+    .hero {
+      padding: 28px 0 8px;
+    }
+    h1 {
+      font-size: clamp(40px, 6vw, 58px);
+      line-height: 1.02;
+      letter-spacing: -0.03em;
+      margin: 0 0 12px;
+      font-weight: 650;
+    }
+    .lead { font-size: 19px; color: var(--muted); margin: 0 0 14px; max-width: 38em; }
+    .intro { max-width: 40em; margin: 0 0 22px; }
+    a.download {
+      display: inline-block;
+      background: var(--accent);
+      color: #f7fbf8;
+      text-decoration: none;
+      font-family: "Segoe UI", sans-serif;
+      font-weight: 650;
+      letter-spacing: 0.01em;
+      border-radius: 999px;
+      padding: 14px 22px;
+      margin: 0 0 10px;
+    }
+    html[data-theme="dark"] a.download { color: #102117; }
+    .fine { color: var(--muted); font-size: 15px; margin: 0; }
     section {
       background: var(--card);
       border: 1px solid var(--line);
-      border-radius: 14px;
+      border-radius: 18px;
       box-shadow: var(--shadow);
-      padding: 22px 22px 8px;
-      margin: 16px 0;
+      padding: 26px 26px 10px;
+      margin: 18px 0;
     }
-    h2 { font-size: 20px; margin: 0 0 10px; }
+    h2 {
+      font-size: 13px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin: 0 0 14px;
+    }
+    h3 { font-size: 20px; margin: 8px 0 8px; }
     p, li { margin: 0 0 12px; }
-    ol, ul { padding-left: 22px; }
+    ol, ul { padding-left: 1.2em; }
+    ol li { padding-left: 0.25em; margin-bottom: 8px; }
     a { color: var(--accent); }
-    a.download {
-      display: inline-block;
-      background: #2e844a;
-      color: #ffffff;
-      text-decoration: none;
-      font-weight: 650;
-      border-radius: 8px;
-      padding: 12px 18px;
-      margin: 4px 0 14px;
-    }
-    html[data-theme="dark"] a.download { background: #3ba55d; color: #08140c; }
     code, .file {
       font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-      font-size: 0.92em;
+      font-size: 0.86em;
       background: var(--code);
-      padding: 1px 6px;
-      border-radius: 6px;
+      padding: 2px 7px;
+      border-radius: 7px;
     }
-    table { width: 100%; border-collapse: collapse; margin: 0 0 14px; }
-    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
-    th { color: var(--muted); font-weight: 600; }
-    figure { margin: 0 0 16px; }
-    figure img { width: min(100%, 520px); height: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
-    figcaption { color: var(--muted); font-size: 14px; margin-top: 6px; }
-    footer { color: var(--muted); font-size: 14px; padding: 4px 0 36px; }
+    table { width: 100%; border-collapse: collapse; margin: 4px 0 16px; font-family: "Segoe UI", sans-serif; font-size: 15px; }
+    th, td { text-align: left; padding: 11px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+    tr:last-child td { border-bottom: 0; }
+    figure { margin: 8px 0 18px; }
+    figure img {
+      width: min(100%, 560px);
+      height: auto;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: #fff;
+    }
+    figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; }
+    footer { color: var(--muted); font-size: 14px; padding: 8px 0 48px; }
   </style>
 </head>
 <body>
-  <header>
+  <div class="wrap">
+  <header class="bar">
     <img src="icon128.png" alt="">
-    <div class="grow">
-      <h1>HeadStart</h1>
-      <p class="lead">One page for an engineer’s shift. Cases, GUS, Slack, mail, and the calendar, from the start of the day until logout.</p>
-    </div>
+    <strong>HeadStart</strong>
+    <span class="grow"></span>
     <button class="theme" type="button" id="theme" aria-pressed="false">Dark mode</button>
   </header>
+  <div class="hero">
+    <h1>The shift, on one page.</h1>
+    <p class="lead">A Chrome extension for the work still open in a support engineer’s day.</p>
+    <p class="intro">HeadStart is a Chrome extension for a support engineer’s shift. It puts your cases, GUS items, Slack, mail, and calendar on one page. You run it when the shift starts, again mid-day, and again before logout. The page stays on this computer, and the installer does not read a password.</p>
+    <a class="download" href="HeadStart-Setup.zip">Download HeadStart-Setup.zip</a>
+    <p class="fine">Git and Python 3 must already be on this computer. This download does not install them, a browser, Claude Code, or the OrgCS, Slack, Gmail, or Calendar logins.</p>
+  </div>
   <main>
     <section>
-      <h2>Download</h2>
-      <p>Git and Python 3 must already be on this computer. This download does not install them. It also does not install a browser, Claude Code, or the OrgCS, Slack, Gmail, or Calendar logins.</p>
-      <a class="download" href="HeadStart-Setup.zip">Download HeadStart-Setup.zip</a>
+      <h2>Install</h2>
       <p>Unzip it. The zip has an installer and an uninstaller for each computer. Do not download one of those files on its own.</p>
       <table>
         <thead><tr><th>This computer</th><th>Double-click</th></tr></thead>
@@ -187,6 +231,7 @@
     </section>
   </main>
   <footer>HeadStart. The installer downloads the extension after you run it.</footer>
+  </div>
   <script>
     (function () {
       var root = document.documentElement;
