@@ -1,12 +1,14 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **1.4.0**.
+Chrome extension for an engineer’s shift. Version **1.5.0**.
 
 ## Install
 
 Git and Python 3 must already be on this computer. This package does not install them. It also does not install Claude Code, or the OrgCS, Slack, Gmail, or Calendar logins.
 
 1. Download the zip. Do not clone the repository. Do not download one installer file on its own.
+
+The installer and uninstaller files are not in this repository. They are only in that download, and the installer copies them into `setup/` after it fetches the extension.
 
 [![Download](https://img.shields.io/badge/Download-HeadStart-2ea44f?style=for-the-badge)](https://headstart-kkg.netlify.app/)
 
