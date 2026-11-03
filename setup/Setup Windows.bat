@@ -46,6 +46,7 @@ if errorlevel 1 (
   goto finish
 )
 :runsetup
+set "HEADSTART_LAUNCHER_DIR=%~dp0"
 call :runpy "%dest%\setup-headstart.py"
 goto finish
 

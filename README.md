@@ -1,6 +1,6 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **1.2.0**.
+Chrome extension for an engineer’s shift. Version **1.3.0**.
 
 ## Install
 
@@ -8,9 +8,9 @@ Git and Python 3 must already be on this computer. This package does not install
 
 1. Download the zip. Do not clone the repository. Do not download one installer file on its own.
 
-[![Download](https://img.shields.io/badge/Download-HeadStart--Setup.zip-2ea44f?style=for-the-badge)](https://headstart-setup.netlify.app/main/HeadStart-Setup.zip)
+[![Download](https://img.shields.io/badge/Download-HeadStart-2ea44f?style=for-the-badge)](https://headstart-kkg.netlify.app/)
 
-2. Unzip it. The zip has one installer for each computer.
+2. Unzip it. The zip has an installer and an uninstaller for each computer.
 
 3. Double-click the installer for this computer.
 
@@ -43,7 +43,7 @@ Git and Python 3 must already be on this computer. This package does not install
 
    Run `chmod +x "Setup Linux.sh"`, then double-click it again.
 
-5. If the installer asks which browser, pick one. It downloads HeadStart to `~/HeadStart` on Mac and Linux, and to `%USERPROFILE%\HeadStart` on Windows, then opens that browser’s extensions page.
+5. If the installer asks which browser, pick one. It downloads HeadStart to `~/HeadStart` on Mac and Linux, and to `%USERPROFILE%\HeadStart` on Windows, copies the installers and uninstallers into that folder’s `setup` directory, then opens that browser’s extensions page.
 
 6. In that browser, turn on **Developer mode**, click **Load unpacked**, and choose the folder it printed.
 

@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HeadStart</title>
+  <meta name="description" content="Download HeadStart, the Chrome extension for an engineer’s shift. Install it, load the folder, and run the planner.">
+  <link rel="icon" href="icon128.png" type="image/png">
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --text: #181818;
+      --muted: #5c6570;
+      --line: #e3e6ec;
+      --accent: #0b5cab;
+      --accent-text: #ffffff;
+      --code: #eef1f6;
+      --shadow: 0 1px 2px rgba(24, 24, 24, 0.06);
+    }
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #1a1c1f;
+      --card: #24262b;
+      --text: #f3f4f6;
+      --muted: #b7bec8;
+      --line: #3a3e46;
+      --accent: #7cb6f5;
+      --accent-text: #0f1419;
+      --code: #1e2126;
+      --shadow: none;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 17px/1.5 "Segoe UI", "Helvetica Neue", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header, main, footer { width: min(760px, calc(100% - 32px)); margin: 0 auto; }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 28px 0 8px;
+    }
+    header img { width: 48px; height: 48px; border-radius: 10px; }
+    h1 { font-size: 32px; line-height: 1.15; margin: 0; }
+    .grow { flex: 1; }
+    button.theme {
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font: inherit;
+      cursor: pointer;
+    }
+    .lead { color: var(--muted); margin: 8px 0 0; }
+    section {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      padding: 22px 22px 8px;
+      margin: 16px 0;
+    }
+    h2 { font-size: 20px; margin: 0 0 10px; }
+    p, li { margin: 0 0 12px; }
+    ol, ul { padding-left: 22px; }
+    a { color: var(--accent); }
+    a.download {
+      display: inline-block;
+      background: #2e844a;
+      color: #ffffff;
+      text-decoration: none;
+      font-weight: 650;
+      border-radius: 8px;
+      padding: 12px 18px;
+      margin: 4px 0 14px;
+    }
+    html[data-theme="dark"] a.download { background: #3ba55d; color: #08140c; }
+    code, .file {
+      font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+      font-size: 0.92em;
+      background: var(--code);
+      padding: 1px 6px;
+      border-radius: 6px;
+    }
+    table { width: 100%; border-collapse: collapse; margin: 0 0 14px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; }
+    figure { margin: 0 0 16px; }
+    figure img { width: min(100%, 520px); height: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+    figcaption { color: var(--muted); font-size: 14px; margin-top: 6px; }
+    footer { color: var(--muted); font-size: 14px; padding: 4px 0 36px; }
+  </style>
+</head>
+<body>
+  <header>
+    <img src="icon128.png" alt="">
+    <div class="grow">
+      <h1>HeadStart</h1>
+      <p class="lead">One page for an engineer’s shift. Cases, GUS, Slack, mail, and the calendar, from the start of the day until logout.</p>
+    </div>
+    <button class="theme" type="button" id="theme" aria-pressed="false">Dark mode</button>
+  </header>
+  <main>
+    <section>
+      <h2>Download</h2>
+      <p>Git and Python 3 must already be on this computer. This download does not install them. It also does not install a browser, Claude Code, or the OrgCS, Slack, Gmail, or Calendar logins.</p>
+      <a class="download" href="HeadStart-Setup.zip">Download HeadStart-Setup.zip</a>
+      <p>Unzip it. The zip has an installer and an uninstaller for each computer. Do not download one of those files on its own.</p>
+      <table>
+        <thead><tr><th>This computer</th><th>Double-click</th></tr></thead>
+        <tbody>
+          <tr><td>Mac</td><td><span class="file">Setup Mac.command</span></td></tr>
+          <tr><td>Windows</td><td><span class="file">Setup Windows.bat</span></td></tr>
+          <tr><td>Linux</td><td><span class="file">Setup Linux.sh</span></td></tr>
+        </tbody>
+      </table>
+      <p>The installer checks for Git and Python 3, downloads HeadStart into your home folder, and copies these installers and uninstallers into that folder’s <span class="file">setup</span> directory. It then registers a local helper for the browser already on the computer and opens that browser’s extensions page.</p>
+      <p>The folder to load is <span class="file">~/HeadStart</span> on Mac and Linux, and <span class="file">%USERPROFILE%\HeadStart</span> on Windows. It contains <span class="file">manifest.json</span>.</p>
+    </section>
+    <section>
+      <h2>If the installer does not open</h2>
+      <p>macOS, Windows, and Linux ask before a downloaded program runs. That question is the operating system confirming the file you just downloaded.</p>
+      <h3>Mac</h3>
+      <p>The message says <span class="file">Setup Mac.command</span> was not opened. Click <strong>Done</strong>. Do not move the file to the Bin.</p>
+      <ol>
+        <li>Open <strong>System Settings</strong>.</li>
+        <li>Click <strong>Privacy &amp; Security</strong>.</li>
+        <li>Scroll down and click <strong>Open Anyway</strong>.</li>
+        <li>Click <strong>Open</strong>.</li>
+      </ol>
+      <figure>
+        <img src="open-anyway.png" alt="System Settings, Privacy and Security, with Open Anyway circled under Security.">
+        <figcaption>Open Anyway is under Security, after macOS blocks the downloaded installer.</figcaption>
+      </figure>
+      <h3>Windows</h3>
+      <p>If SmartScreen appears, allow <span class="file">Setup Windows.bat</span> once.</p>
+      <h3>Linux</h3>
+      <p>Run <code>chmod +x "Setup Linux.sh"</code>, then double-click it again.</p>
+    </section>
+    <section>
+      <h2>Load it in the browser</h2>
+      <ol>
+        <li>If the installer asks which browser, pick one.</li>
+        <li>On the extensions page, turn on <strong>Developer mode</strong>.</li>
+        <li>Click <strong>Load unpacked</strong> and choose the folder the installer printed.</li>
+        <li>Click the HeadStart toolbar icon.</li>
+      </ol>
+    </section>
+    <section>
+      <h2>First run</h2>
+      <ol>
+        <li>For the Express token, click <strong>Use DevBar</strong>, or let it fill in if it is already on this computer.</li>
+        <li>Pick the model and the runner.</li>
+        <li>Sign in to OrgCS, GUS, Slack, Gmail, and Calendar only if that has not already been done.</li>
+        <li>Click <strong>Run Planner</strong>.</li>
+      </ol>
+      <p>Run it at the start of the shift, again mid-day, and again before logout. If the bridge has stopped, double-click the installer again. Inside the HeadStart folder it is in <span class="file">setup/</span>.</p>
+    </section>
+    <section>
+      <h2>Uninstall</h2>
+      <p>Double-click the uninstaller in that same <span class="file">setup</span> folder. Then open <span class="file">chrome://extensions</span> and remove HeadStart. The uninstaller does not delete the HeadStart folder, and it does not remove the extension from the browser.</p>
+      <table>
+        <thead><tr><th>This computer</th><th>File</th></tr></thead>
+        <tbody>
+          <tr><td>Mac</td><td><span class="file">Uninstall Mac.command</span></td></tr>
+          <tr><td>Windows</td><td><span class="file">Uninstall Windows.bat</span></td></tr>
+          <tr><td>Linux</td><td><span class="file">Uninstall Linux.sh</span></td></tr>
+        </tbody>
+      </table>
+      <p>It stops the bridge for this copy, removes the helper registration, and on a Mac removes the login helper. Done marks in the folder stay.</p>
+    </section>
+    <section>
+      <h2>What stays on this computer</h2>
+      <ul>
+        <li>Git and Python 3.</li>
+        <li>Claude Code, or another runner the panel lists.</li>
+        <li>The Express token.</li>
+        <li>Sign-in for OrgCS, GUS, Slack, Gmail, and Calendar.</li>
+      </ul>
+      <p>The installer does not read a password. It does not change the operating system’s security settings. It does not run until you start it.</p>
+    </section>
+  </main>
+  <footer>HeadStart. The installer downloads the extension after you run it.</footer>
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var button = document.getElementById("theme");
+      var stored = "";
+      try { stored = localStorage.getItem("headstart-theme") || ""; } catch (e) {}
+      function systemDark() {
+        return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      }
+      function apply(theme) {
+        var dark = theme === "dark" || (theme !== "light" && systemDark());
+        if (dark) root.setAttribute("data-theme", "dark");
+        else root.removeAttribute("data-theme");
+        button.textContent = dark ? "Light mode" : "Dark mode";
+        button.setAttribute("aria-pressed", dark ? "true" : "false");
+      }
+      apply(stored);
+      button.addEventListener("click", function () {
+        var dark = root.getAttribute("data-theme") === "dark";
+        var next = dark ? "light" : "dark";
+        try { localStorage.setItem("headstart-theme", next); } catch (e) {}
+        apply(next);
+      });
+    })();
+  </script>
+</body>
+</html>
