@@ -6,16 +6,17 @@ This folder is the skill packed inside the Chrome extension at `skill/`. Recipie
 
 **Chrome extension (recipients)**
 
-Clone the repository, then load the folder that contains `manifest.json`. That folder is the clone root, not this `skill/` folder and not `extension/`.
+Click **Code**, clone the repository, then run `setup-headstart.py` from the clone root. That folder contains `manifest.json`. It is not this `skill/` folder and not `extension/`.
 
 ```bash
-git clone https://gitlab.com/kkgarai/HeadStart.git
+git clone -b dev https://gitlab.com/kkgarai/HeadStart.git
 cd HeadStart
+python3 setup-headstart.py
 ```
 
-In Chrome, `chrome://extensions` → Developer mode → **Load unpacked** → choose `HeadStart`. The first download is `Setup Mac.command`, `Setup Windows.bat`, or `Setup Linux.sh`. That fetches HeadStart. If the folder is already there and the toolbar cannot start the helper, open `setup/` and double-click `Install Mac.command`, `Install Windows.bat`, or `Install Linux.sh`. Install does not download anything. It registers the native host, and on a Mac it adds a login helper that does not keep the bridge alive after Chrome quits. If the folder is on the Desktop, in Documents, or in Downloads, that step copies the bridge to a local snapshot and records the branch **Update** follows. After that, the toolbar starts the bridge. Do not copy this folder into a skills directory.
+On Windows, run `py -3 setup-headstart.py`. The script registers the native host and opens the extensions page. In the browser, Developer mode → **Load unpacked** → choose the folder it prints. On a Mac it adds a login helper that does not keep the bridge alive after the browser quits. If the folder is on the Desktop, in Documents, or in Downloads, that run copies the bridge to a local snapshot and records the branch **Update** follows. After that, the toolbar starts the bridge. Do not copy this folder into a skills directory.
 
-To remove the host, open `setup/` and double-click `Uninstall Mac.command`, `Uninstall Windows.bat`, or `Uninstall Linux.sh`. That stops this copy's bridge and removes the host registration, the Mac login helper, the snapshots, and the cache. It does not delete the clone. Then remove the extension in `chrome://extensions`. Another copy of this extension on the same computer needs its installer again.
+To remove the host, run `python3 extension/skill/scripts/uninstall-native-host.py` from the clone root. That stops this copy's bridge and removes the host registration, the Mac login helper, the snapshots, and the cache. It does not delete the clone. Then remove the extension in `chrome://extensions`. Another copy of this extension on the same computer needs `setup-headstart.py` again.
 
 **AI CLI without the extension**
 
