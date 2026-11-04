@@ -1,6 +1,6 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **1.7.0**.
+Chrome extension for an engineer’s shift. Version **1.8.0**.
 
 It brings cases, GUS, Slack, mail, and the calendar onto one page for the shift. You run it at the start, mid-day, and before you log off.
 
@@ -63,8 +63,6 @@ This host name is shared with any other HeadStart on the same computer. After un
 ## Update
 
 **Update** appears on the extension bar when a newer version is available for this copy. Click it. The extension reloads, and the bridge starts from that version. Done marks stay on this computer.
-
-If this folder is on the Desktop, in Documents, or in Downloads, run `python3 setup-headstart.py` once. Chrome cannot read those folders. The script records the branch that Update follows.
 
 ## What you still set up yourself
 
