@@ -14,7 +14,7 @@ cd HeadStart
 python3 setup-headstart.py
 ```
 
-On Windows, run `py -3 setup-headstart.py`. The script registers the native host and opens the extensions page. In the browser, Developer mode → **Load unpacked** → choose the folder it prints. On a Mac it adds a login helper that does not keep the bridge alive after the browser quits. If the folder is on the Desktop, in Documents, or in Downloads, that run copies the bridge to a local snapshot and records the branch **Update** follows. After that, the toolbar starts the bridge. Do not copy this folder into a skills directory.
+On Windows, run `py -3 setup-headstart.py`. The script registers the native host and opens the extensions page. In the browser, Developer mode → **Load unpacked** → choose the folder it prints. On a Mac it adds a login helper that does not keep the bridge alive after the browser quits. After that, the toolbar starts the bridge. A newer version is the **Update** button. Do not copy this folder into a skills directory.
 
 To remove the host, run `python3 extension/skill/scripts/uninstall-native-host.py` from the clone root. That stops this copy's bridge and removes the host registration, the Mac login helper, the snapshots, and the cache. It does not delete the clone. Then remove the extension in `chrome://extensions`. Another copy of this extension on the same computer needs `setup-headstart.py` again.
 
