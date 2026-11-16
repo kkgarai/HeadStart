@@ -10304,10 +10304,8 @@ def find_assembled_calendar(rows: list[dict]) -> dict | None:
 
 
 def assembled_is_off_title(title: str) -> bool:
-    low = (title or "").strip().lower()
-    if low in {"pto", "vto", "sick leave", "comp off", "sick"}:
-        return True
-    return bool(OMNI_OFF_RE.search(title or ""))
+    """Time off does not count as a working shift. Omni for that block is Offline."""
+    return assembled_omni_category(title) == "timeoff"
 
 
 def _parse_iso_dt(raw: str):
@@ -10611,38 +10609,55 @@ def assembled_shift_cluster(now, events: list[dict]):
     return None
 
 
-def assembled_schedule_kinds(title: str) -> list[str]:
-    """Assembled title → schedule kinds. live-queue counts as chat."""
+def assembled_omni_category(title: str) -> str:
+    """Assembled title → one row of the WFM Omni table.
+
+    Casework, Case & Chat, Chat, Phone, Research/Swarm, non-productive,
+    Lunch, or time off. An unrecognized title returns nothing.
+    """
     low = (title or "").strip().lower()
-    kinds: list[str] = []
-    if "voice" in low:
-        kinds.append("voice")
-    if "messaging" in low or re.search(r"\bmessages?\b", low):
-        kinds.append("messaging")
-    if "chat" in low or re.search(r"\blive\b", low):
-        kinds.append("chat")
-    if "casework" in low or "case work" in low or re.search(r"\bcases?\b", low):
-        kinds.append("casework")
-    if "lunch" in low or "meal" in low or "dinner" in low or "breakfast" in low:
-        kinds.append("lunch")
-    if re.search(r"\bbreak\b", low):
-        kinds.append("break")
-    return kinds
+    if not low:
+        return ""
+    if re.search(
+        r"\b(?:pto|vto|sick(?:\s+day|\s+leave)?|comp\s*off|public\s+holiday|holiday|loa|maternity|paternity|on[\s-]*call)\b",
+        low,
+    ):
+        return "timeoff"
+    if re.search(r"\b(?:lunch|dinner|breakfast|meal)\b", low):
+        return "lunch"
+    if re.search(
+        r"\b(?:break|training|onboarding|all[\s-]*hands|internal\s+meeting|internal\s+project|meeting)\b",
+        low,
+    ):
+        return "nonproductive"
+    if "research" in low or "swarm" in low:
+        return "research"
+    if "phone" in low or "voice" in low:
+        return "phone"
+    has_case = bool(re.search(r"\b(?:casework|case\s*work|cases?)\b", low))
+    has_chat = "chat" in low or bool(re.search(r"\blive\b", low))
+    has_message = "messaging" in low or bool(re.search(r"\bmessages?\b", low))
+    if has_case and (has_chat or has_message):
+        return "case_chat"
+    if has_chat or has_message:
+        return "chat"
+    if has_case:
+        return "casework"
+    return ""
+
+
+def assembled_schedule_kinds(title: str) -> list[str]:
+    """One category for the Assembled block. live-queue counts as chat."""
+    category = assembled_omni_category(title)
+    return [category] if category else []
 
 
 def assembled_kinds_now(now, cluster: list[dict]) -> list[str]:
     covering = [ev for ev in cluster if ev["start"] <= now <= ev["end"]]
     if not covering:
         return []
-    meal: list[str] = []
-    work: list[str] = []
-    for ev in covering:
-        for kind in assembled_schedule_kinds(str(ev.get("label") or "")):
-            if kind in OMNI_MEAL_KINDS and kind not in meal:
-                meal.append(kind)
-            elif kind in OMNI_WORK_KINDS and kind not in work:
-                work.append(kind)
-    return meal or work
+    current = max(covering, key=lambda ev: ev["start"])
+    return assembled_schedule_kinds(str(current.get("label") or ""))
 
 
 def _omni_display_tz():
@@ -10710,39 +10725,94 @@ def omni_is_offline_status(label: str) -> bool:
     return (not low) or "offline" in low or low == "end of work"
 
 
-def omni_in_adherence(label: str, kinds: list[str]) -> bool:
-    """Inclusion, not an exact label.
-
-    In adherence = Screen Sharing (any block, never OOA) or the status for
-    the Assembled block covering now. Work: Available* / Chat Online that
-    includes that channel (combos count). Chat and Messaging are the same
-    channel. Lunch / Break / Dinner: every Omni status counts, including
-    Available, Busy, Lunch, Offline, and no row. Busy is never in
-    adherence on a work block.
-    """
-    if omni_meal_only(kinds):
-        return True
+def _omni_bits(label: str) -> tuple[str, set[str]]:
     low = (label or "").strip().lower()
-    if re.search(r"screen[\s-]*sharing", low):
-        return True
+    return low, set(re.findall(r"[a-z0-9]+", low))
+
+
+def _omni_screen_sharing(tokens: set[str]) -> bool:
+    return "screen" in tokens and "sharing" in tokens
+
+
+def _omni_offline(low: str, tokens: set[str]) -> bool:
     if not low:
+        return True
+    return "offline" in tokens
+
+
+def _omni_available(low: str, tokens: set[str]) -> bool:
+    return low.startswith("available") or "available" in tokens
+
+
+def _omni_end_of_work(tokens: set[str]) -> bool:
+    return "end" in tokens and "work" in tokens
+
+
+def _omni_nonproductive_status(tokens: set[str]) -> bool:
+    """Break, End of work, Meeting, Project / pilot support, QA coaching / Training."""
+    if "break" in tokens or "meeting" in tokens or "project" in tokens or "pilot" in tokens:
+        return True
+    if "training" in tokens or "coaching" in tokens:
+        return True
+    return _omni_end_of_work(tokens)
+
+
+def _omni_case_only(low: str, tokens: set[str]) -> bool:
+    return (
+        _omni_available(low, tokens)
+        and "case" in tokens
+        and "chat" not in tokens
+        and "message" not in tokens
+        and "messaging" not in tokens
+        and "voice" not in tokens
+    )
+
+
+def _omni_case_and_chat(low: str, tokens: set[str]) -> bool:
+    if not _omni_available(low, tokens) or "case" not in tokens:
         return False
-    if low == "busy" or low.startswith("busy ") or low.startswith("busy-"):
+    return "chat" in tokens or "message" in tokens or "messaging" in tokens
+
+
+def _omni_chat_status(low: str, tokens: set[str]) -> bool:
+    if "case" in tokens or not _omni_available(low, tokens):
         return False
-    if not kinds:
-        return False
-    tokens = omni_label_tokens(low)
-    work = [kind for kind in kinds if kind in OMNI_WORK_KINDS]
-    if not work or not omni_is_available_style(low):
-        return False
-    for kind in work:
-        if not (tokens & OMNI_KIND_TOKENS[kind]):
-            return False
-    return True
+    return "chat" in tokens or "message" in tokens or "messaging" in tokens
+
+
+def omni_in_adherence(label: str, kinds: list[str]) -> bool:
+    """WFM table: Assembled event → the Omni statuses that count.
+
+    Screen Sharing counts only on Casework, Case & Chat, Chat, and Phone.
+    Research / Swarm is Research or Triage. Non-productive blocks use Break,
+    End of work, Meeting, Project / pilot support, or QA coaching / Training.
+    Lunch also allows Offline. Time off is Offline. No current row is Offline.
+    """
+    category = next((str(kind) for kind in kinds if kind), "")
+    low, tokens = _omni_bits(label)
+    sharing = _omni_screen_sharing(tokens)
+    if category == "timeoff":
+        return _omni_offline(low, tokens)
+    if category == "lunch":
+        return _omni_offline(low, tokens) or _omni_nonproductive_status(tokens)
+    if category == "nonproductive":
+        return _omni_nonproductive_status(tokens)
+    if category == "research":
+        return "research" in tokens or "triage" in tokens
+    if category == "phone":
+        return sharing or "voice" in tokens
+    if category == "case_chat":
+        return sharing or _omni_case_and_chat(low, tokens)
+    if category == "chat":
+        return sharing or _omni_chat_status(low, tokens)
+    if category == "casework":
+        return sharing or _omni_case_only(low, tokens)
+    return False
 
 
 def omni_out_of_adherence(records: list, kinds: list[str]) -> bool:
-    if omni_meal_only(kinds):
+    category = next((str(kind) for kind in kinds if kind), "")
+    if not records and category in {"timeoff", "lunch"}:
         return False
     if not records:
         return True
@@ -11095,18 +11165,10 @@ def omni_check_payload() -> dict:
     events = parse_assembled_instants(text)
     if not events:
         return _omni_payload("skip", "empty", day)
-    if any(
-        assembled_is_off_title(str(ev.get("label") or ""))
-        and ev["start"] <= now <= ev["end"]
-        for ev in events
-    ):
-        return _omni_payload("skip", "pto", day)
     hit = assembled_shift_cluster(now, events)
     if not hit:
         return _omni_payload("skip", "off_shift", day)
     cluster, login, logout = hit
-    if any(assembled_is_off_title(str(ev.get("label") or "")) for ev in cluster):
-        return _omni_payload("skip", "pto", day, shiftEndMs=int(logout.timestamp() * 1000))
     kinds = assembled_kinds_now(now, cluster)
     if not kinds:
         return _omni_payload("skip", "off_shift", day, shiftEndMs=int(logout.timestamp() * 1000))
