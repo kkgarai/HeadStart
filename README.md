@@ -1,6 +1,6 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **1.9.0**.
+Chrome extension for an engineer’s shift. Version **1.10.0**.
 
 It brings cases, GUS, Slack, mail, and the calendar onto one page for the shift. You run it at the start, mid-day, and before you log off.
 
@@ -11,7 +11,7 @@ Git and Python 3 must already be on this computer. This repository does not inst
 Click **Code**, clone this repository, then run `setup-headstart.py`.
 
 ```bash
-git clone https://gitlab.com/kkgarai/HeadStart.git
+git clone https://github.com/kkgarai/HeadStart.git
 cd HeadStart
 python3 setup-headstart.py
 ```
@@ -35,7 +35,7 @@ Open HeadStart.
 
 The same steps are on the [HeadStart canvas](https://salesforce.enterprise.slack.com/docs/T01G0063H29/F0C3D408Y4V).
 
-If the bridge has stopped, run `python3 setup-headstart.py` again from this folder.
+If the bridge has stopped, double-click Setup in the `setup` folder, or run `python3 extension/skill/scripts/install-native-host.py` from this folder.
 
 ## Uninstall the host
 

@@ -692,25 +692,33 @@ def remote_raw_manifest(remote: str, branch: str) -> str:
     if remote.endswith(".git"):
         remote = remote[:-4]
     owner_repo = ""
+    host = ""
     if remote.startswith("git@gitlab.com:"):
         owner_repo = remote.split(":", 1)[1]
+        host = "gitlab"
     elif "gitlab.com/" in remote:
         owner_repo = remote.split("gitlab.com/", 1)[1]
+        host = "gitlab"
     elif remote.startswith("git@github.com:"):
         owner_repo = remote.split(":", 1)[1]
+        host = "github"
     elif "github.com/" in remote:
         owner_repo = remote.split("github.com/", 1)[1]
+        host = "github"
     owner_repo = owner_repo.strip("/")
-    on_gitlab = remote.startswith("git@gitlab.com:") or "gitlab.com/" in remote
     if owner_repo.lower() == "kkgarai/headstart":
         owner_repo = "kkgarai/HeadStart"
-        on_gitlab = True
+        if not host:
+            host = "github"
     branch = (branch or "").strip()
     if branch.startswith("origin/"):
         branch = branch[len("origin/") :]
-    if not on_gitlab or not owner_repo or not branch or "/" not in owner_repo:
+    if not host or not owner_repo or not branch or "/" not in owner_repo:
         return ""
-    url = f"https://gitlab.com/{owner_repo}/-/raw/{branch}/manifest.json"
+    if host == "github":
+        url = f"https://raw.githubusercontent.com/{owner_repo}/{branch}/manifest.json"
+    else:
+        url = f"https://gitlab.com/{owner_repo}/-/raw/{branch}/manifest.json"
     try:
         with urllib.request.urlopen(url, timeout=20) as resp:
             return manifest_version_text(resp.read().decode("utf-8", "replace"))
