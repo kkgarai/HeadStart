@@ -9,7 +9,7 @@ This folder is the skill packed inside the Chrome extension at `skill/`. Recipie
 Click **Code**, clone the repository, then run `setup-headstart.py` from the clone root. That folder contains `manifest.json`. It is not this `skill/` folder and not `extension/`.
 
 ```bash
-git clone -b dev https://gitlab.com/kkgarai/HeadStart.git
+git clone -bdev https://github.com/kkgarai/HeadStart.git
 cd HeadStart
 python3 setup-headstart.py
 ```

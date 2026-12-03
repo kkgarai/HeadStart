@@ -17,7 +17,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO = "https://gitlab.com/kkgarai/HeadStart.git"
+REPO = "https://github.com/kkgarai/HeadStart.git"
+BRANCH = "dev"
 
 
 def home() -> Path:
@@ -69,7 +70,7 @@ def point_origin(dest: Path) -> None:
 
 
 def branch_name(dest: Path) -> str:
-    """The branch this clone is already on. A GitLab clone stays on that branch."""
+    """The branch this clone is already on. Keep that branch on later runs."""
     result = run(
         ["git", "-C", str(dest), "rev-parse", "--abbrev-ref", "HEAD"],
         capture_output=True,
@@ -97,7 +98,7 @@ def track_branch(dest: Path, branch: str) -> None:
 
 def update_checkout(dest: Path) -> None:
     point_origin(dest)
-    branch = branch_name(dest)
+    branch = BRANCH
     print(f"Updating {dest} ({branch})")
     track_branch(dest, branch)
     if run(["git", "-C", str(dest), "fetch", "origin", branch]).returncode != 0:
@@ -169,8 +170,8 @@ def ensure_checkout() -> Path:
     if dest.exists() and not (dest / ".git").is_dir():
         raise SystemExit(f"{dest} exists and is not a git checkout.")
     if not (dest / ".git").is_dir():
-        print(f"Cloning into {dest}")
-        result = run(["git", "clone", "--single-branch", REPO, str(dest)])
+        print(f"Cloning {BRANCH} into {dest}")
+        result = run(["git", "clone", "--branch", BRANCH, "--single-branch", REPO, str(dest)])
         if result.returncode != 0:
             raise SystemExit("Clone failed.")
     else:
