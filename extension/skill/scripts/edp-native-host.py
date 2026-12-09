@@ -21,7 +21,7 @@ import time
 import urllib.request
 
 CHROME_EXTENSION_ID = "ojpfakkcgmefanbomdfpglbioapoabfh"
-HOST_LOGIC_VERSION = 9
+HOST_LOGIC_VERSION = 10
 
 
 def read_msg():
@@ -117,6 +117,8 @@ def browser_user_data_roots() -> list[pathlib.Path]:
             support / "Microsoft Edge Beta",
             support / "BraveSoftware" / "Brave-Browser",
             support / "Vivaldi",
+            support / "Comet",
+            support / "Arc" / "User Data",
         ]
     if os.name == "nt":
         local = pathlib.Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local")
@@ -537,19 +539,62 @@ def commit_staged(version: str) -> pathlib.Path:
     return skill
 
 
+def git_root_for_skill(skill: pathlib.Path) -> pathlib.Path | None:
+    """Walk up from packed skill/ to the Load unpacked folder when it is a git clone."""
+    try:
+        cur = skill.resolve()
+    except OSError:
+        cur = skill
+    for _ in range(8):
+        if (cur / ".git").exists() and (cur / "manifest.json").is_file():
+            return cur
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+    return None
+
+
 def loaded_git_root(requested: str) -> pathlib.Path | None:
-    """Folder Chrome loaded, when that folder is a git clone."""
+    """Folder Chrome loaded, when that folder is a git clone.
+
+    Prefer the live browser install path. When macOS blocks reading Chrome
+    Preferences (PermissionError on Application Support/Google/Chrome), fall
+    back to the remembered extension-skill path — the same note Run Planner
+    already trusts. That is why Update could say "not a git clone" even when
+    Load unpacked was already /Users/.../HeadStart.
+    """
     want = version_tuple(requested)
     matches: list[pathlib.Path] = []
-    for skill in browser_skill_roots():
-        root = skill.parent if (skill.parent / ".git").exists() else skill.parent.parent
-        if not (root / ".git").exists() or not (root / "manifest.json").is_file():
-            continue
+    seen: set[str] = set()
+
+    def add_from_skill(skill: pathlib.Path | None) -> None:
+        if skill is None:
+            return
+        root = git_root_for_skill(skill)
+        if root is None:
+            return
+        key = str(root)
+        if key in seen:
+            return
+        seen.add(key)
         matches.append(root)
+
+    for skill in browser_skill_roots():
+        add_from_skill(skill)
+    add_from_skill(note_skill("extension-skill.txt"))
+    add_from_skill(note_skill("run-skill.txt"))
     if not matches:
         return None
     if want > (0,):
-        exact = [root for root in matches if packed_version_tuple(root / "skill") == want]
+        exact = []
+        for root in matches:
+            packed = as_skill(root) or as_skill(root / "extension")
+            if packed is None:
+                packed = root / "extension" / "skill"
+                if not packed.is_dir():
+                    packed = root / "skill"
+            if packed_version_tuple(packed) == want:
+                exact.append(root)
         if exact:
             return exact[0]
     return matches[0]
@@ -883,7 +928,10 @@ def terminal_reset(root: pathlib.Path) -> bool:
 def update_apply(requested: str) -> dict:
     root = loaded_git_root(requested)
     if root is None:
-        return {"ok": False, "error": "The loaded folder is not a git clone."}
+        return {
+            "ok": False,
+            "error": "Could not find the Load unpacked git clone (Chrome prefs unread, or folder has no .git).",
+        }
     try:
         if folder_readable(root):
             ref = fetch_origin(root)

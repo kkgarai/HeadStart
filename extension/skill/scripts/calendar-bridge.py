@@ -16112,6 +16112,7 @@ def native_host_dirs() -> list[pathlib.Path]:
             support / "Microsoft Edge" / "NativeMessagingHosts",
             support / "Microsoft Edge Beta" / "NativeMessagingHosts",
             support / "Vivaldi" / "NativeMessagingHosts",
+            support / "Comet" / "NativeMessagingHosts",
         ]
     if os.name == "nt":
         local = pathlib.Path(os.environ.get("LOCALAPPDATA") or HOME / "AppData" / "Local")
