@@ -10821,8 +10821,8 @@ def assembled_shift_cluster(now, events: list[dict]):
 def assembled_omni_category(title: str) -> str:
     """Assembled title → one row of the WFM Omni table.
 
-    Casework, Case & Chat, Chat, Phone, Research/Swarm, non-productive,
-    Lunch, or time off. An unrecognized title returns nothing.
+    Casework, Case & Chat, Chat, Phone, Research/Swarm, Break,
+    non-productive, Lunch, or time off. An unrecognized title returns nothing.
     """
     low = (title or "").strip().lower()
     if not low:
@@ -10834,8 +10834,11 @@ def assembled_omni_category(title: str) -> str:
         return "timeoff"
     if re.search(r"\b(?:lunch|dinner|breakfast|meal)\b", low):
         return "lunch"
+    # Assembled Break is not a work block — any Omni status is fine.
+    if re.search(r"\bbreak\b", low):
+        return "break"
     if re.search(
-        r"\b(?:break|training|onboarding|all[\s-]*hands|internal\s+meeting|internal\s+project|meeting)\b",
+        r"\b(?:training|onboarding|all[\s-]*hands|internal\s+meeting|internal\s+project|meeting)\b",
         low,
     ):
         return "nonproductive"
@@ -10993,15 +10996,19 @@ def omni_in_adherence(label: str, kinds: list[str]) -> bool:
     """WFM table: Assembled event → the Omni statuses that count.
 
     Screen Sharing counts only on Casework, Case & Chat, Chat, and Phone.
-    Research / Swarm is Research or Triage. Non-productive blocks use Break,
-    End of work, Meeting, Project / pilot support, or QA coaching / Training.
-    Lunch also allows Offline. Time off is Offline. No current row is Offline.
+    Research / Swarm is Research or Triage. Assembled Break accepts any Omni
+    status. Other non-productive blocks use Break, End of work, Meeting,
+    Project / pilot support, or QA coaching / Training. Lunch also allows
+    Offline. Time off is Offline. No current row is Offline.
     """
     category = next((str(kind) for kind in kinds if kind), "")
     low, tokens = _omni_bits(label)
     sharing = _omni_screen_sharing(tokens)
     if category == "timeoff":
         return _omni_offline(low, tokens)
+    if category == "break":
+        # Assembled Break: leave Omni as-is (Available - Case, Offline, Break, …).
+        return True
     if category == "lunch":
         return _omni_offline(low, tokens) or _omni_nonproductive_status(tokens)
     if category == "nonproductive":
@@ -11021,7 +11028,9 @@ def omni_in_adherence(label: str, kinds: list[str]) -> bool:
 
 def omni_out_of_adherence(records: list, kinds: list[str]) -> bool:
     category = next((str(kind) for kind in kinds if kind), "")
-    if not records and category in {"timeoff", "lunch"}:
+    if not records and category in {"timeoff", "lunch", "break"}:
+        return False
+    if category == "break":
         return False
     if not records:
         return True
