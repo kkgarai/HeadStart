@@ -4308,19 +4308,32 @@ def live_owned_case_numbers(owned=None) -> set[str] | None:
 
     A finished open-case query is the bin. The previous page's gather must not put a
     closed or transferred case back.
+
+    An empty fetched snapshot that still contradicts this-run gather (orgcsFetchOk
+    with case rows) is treated as unknown — that pattern is a failed late refetch
+    stamped as records:[], which used to wipe Peek / ranks on publish.
     """
     snapshot = _snapshot_owned_numbers()
+    gather_nums = _gather_case_numbers()
+    gather_ok = bool(gather_nums) and _load_planner_gather().get("orgcsFetchOk") is True
+
+    def _empty_vs_gather(nums: set[str]) -> set[str] | None:
+        if nums:
+            return nums
+        if gather_ok:
+            return None
+        return nums
+
     if owned is not None:
         nums = _owned_digit_set(owned)
         if snapshot is not None:
             nums |= snapshot
         else:
-            nums |= _gather_case_numbers()
-        return nums
+            nums |= gather_nums
+        return _empty_vs_gather(nums)
     if snapshot is not None:
-        return snapshot
-    gather_nums = _gather_case_numbers()
-    if gather_nums and _load_planner_gather().get("orgcsFetchOk") is True:
+        return _empty_vs_gather(snapshot)
+    if gather_ok:
         return gather_nums
     return None
 

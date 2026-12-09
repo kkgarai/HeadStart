@@ -3547,6 +3547,12 @@ def _owned_fetch_ok() -> bool:
 
 
 def fetch_owned_open_cases() -> list[dict]:
+    """Open owned Cases for this engineer.
+
+    Only persist fetched=true when every SOQL page actually parsed. A timeout,
+    auth flake, or junk MCP body must not write records:[] — that empty snapshot
+    makes publish drop every Peek / rank / case row.
+    """
     try:
         info = mcp_call_named(ORGCS_MCP_NAMES, "getUserInfo", {}, timeout=20)
         uid = parse_orgcs_user_id(info)
@@ -3563,8 +3569,11 @@ def fetch_owned_open_cases() -> list[dict]:
                     "ORDER BY LastModifiedDate DESC LIMIT 80 OFFSET %d" % (uid, offset)
                 )
                 text = mcp_call_named(ORGCS_MCP_NAMES, "soqlQuery", {"q": soql}, timeout=25)
+                status, chunk = parse_soql_result(text)
+                if status != "ok":
+                    # Keep the earlier snapshot from gather. Do not stamp empty.
+                    return _sidecar_owned_cases()
                 queried = True
-                chunk = parse_soql_records(text)
                 if not chunk:
                     break
                 rows.extend(chunk)
@@ -11065,10 +11074,16 @@ def _soql_record_list(obj: object) -> list | None:
     return None
 
 
-def parse_soql_records(text: str) -> list:
+def parse_soql_result(text: str) -> tuple[str, list]:
+    """('ok', records) only when SOQL JSON actually contains a records list.
+
+    Junk, timeouts, and MCP errors are ('error', []). Never treat those as a
+    successful zero-row Case query.
+    """
     raw = (text or "").strip()
     if not raw:
-        return []
+        return "error", []
+    obj = None
     try:
         obj = json.loads(raw)
     except json.JSONDecodeError:
@@ -11078,13 +11093,18 @@ def parse_soql_records(text: str) -> list:
             try:
                 obj = json.loads(raw[start : end + 1])
             except json.JSONDecodeError:
-                return []
+                return "error", []
         else:
-            return []
+            return "error", []
     records = _soql_record_list(obj)
     if not isinstance(records, list):
-        return []
-    return [_unwrap_sf_value(row) for row in records if isinstance(row, dict)]
+        return "error", []
+    return "ok", [_unwrap_sf_value(row) for row in records if isinstance(row, dict)]
+
+
+def parse_soql_records(text: str) -> list:
+    status, rows = parse_soql_result(text)
+    return rows if status == "ok" else []
 
 
 def parse_omni_presence(text: str) -> tuple[str, list]:
