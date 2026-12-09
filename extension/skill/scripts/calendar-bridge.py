@@ -4262,20 +4262,50 @@ def _slack_hit_is_bot(item: dict, chunk: str = "") -> bool:
     return bool(_SLACK_BOT_HIT.search(who) or _SLACK_BOT_HIT.search(blob))
 
 
+def _clip_human_speakers(raw: str) -> list[str]:
+    """Human speakers in clip order. Handles DM newest-first and thread parent→replies."""
+    body = _unwrap_clip(raw)
+    speakers: list[str] = []
+
+    def add(who: str) -> None:
+        name = re.sub(r"\s+", " ", str(who or "")).strip()
+        name = re.sub(r"\s*<[^>]*>\s*", " ", name).strip()
+        name = re.sub(r"\s*\(ID:.*$", "", name).strip()
+        name = re.sub(r"\s*\([A-Z0-9]+\)\s*$", "", name).strip()
+        if not name or _CLIP_SPEAKER_SKIP.match(name) or _SLACK_BOT_HIT.search(name):
+            return
+        if name.lower() in {"message ts", "reactions", "reacted", "thread parent message"}:
+            return
+        speakers.append(name[:80])
+
+    for match in re.finditer(
+        r"===\s*Message from\s+(.+?)\s+\([A-Z0-9]+\)\s+at\s+",
+        body,
+    ):
+        add(match.group(1))
+    if speakers:
+        return speakers
+    for match in re.finditer(
+        r"(?m)^(?:---\s*Reply\s+\d+\s+of\s+\d+\s*---\s*\n)?From:\s*(.+)$",
+        body,
+    ):
+        add(match.group(1))
+    return speakers
+
+
 def _stamp_clip_last_human(item: dict, raw: str, data: dict | None) -> None:
-    """Newest-first Slack history: first human speaker is who still has the last word."""
+    """Who still has the last word in the opened clip — not the search-hit From."""
     if not isinstance(item, dict):
         return
-    last = ""
-    for match in _CLIP_SPEAKER_RE.finditer(raw or ""):
-        who = re.sub(r"\s+", " ", match.group(1) or "").strip()
-        who = re.sub(r"\s*\(ID:.*$", "", who).strip()
-        if not who or _CLIP_SPEAKER_SKIP.match(who) or _SLACK_BOT_HIT.search(who):
-            continue
-        last = who
-        break
-    if not last:
+    body = _unwrap_clip(raw)
+    speakers = _clip_human_speakers(body)
+    if not speakers:
         return
+    # Thread clips are parent then Reply 1..N (oldest→newest). DM channel history is newest-first.
+    if re.search(r"THREAD PARENT|THREAD REPLIES|---\s*Reply\s+\d+\s+of", body, re.I):
+        last = speakers[-1]
+    else:
+        last = speakers[0]
     item["lastHuman"] = last[:80]
     try:
         item["lastHumanIsMe"] = bool(_sanitize_mod()._is_self_person(last, data))
@@ -5022,6 +5052,8 @@ def fill_slack_leftovers(data: dict) -> None:
             )
             if gus_bot or re.search(r"gus chatter|gus bot|work notifier", notice, re.I):
                 item["gusBot"] = True
+            if mentioned:
+                item["mentioned"] = True
             if authored_threads:
                 cid0 = str(item.get("channelId") or "")
                 channel0 = str(item.get("channel") or "")
@@ -5539,15 +5571,8 @@ def clip_leftover_slack(found: list, data: dict | None = None) -> int:
         if not item.get("ts") and args.get("message_ts"):
             item["ts"] = str(args.get("message_ts") or "")
         ensure_slack_link(item)
-        author = str(item.get("from") or "").strip()
-        if author:
-            item["lastHuman"] = author[:80]
-            try:
-                item["lastHumanIsMe"] = bool(_sanitize_mod()._is_self_person(author, data))
-            except Exception:
-                item["lastHumanIsMe"] = False
-        else:
-            _stamp_clip_last_human(item, joined, data)
+        # Search-hit From is who matched — not who spoke last. Stamp from the opened clip.
+        _stamp_clip_last_human(item, joined, data)
         try:
             _sanitize_mod().stamp_slack_dm_label(item, data)
         except Exception:
@@ -6294,6 +6319,32 @@ def _slack_peek_messages(text: str) -> list[dict]:
         msg = re.sub(r"\s*Reactions:.*$", "", msg).strip()
         msg = _sanitize_mod().plain_slack_mentions(msg)
         if not msg or who.lower() == "slackbot":
+            continue
+        row = {"who": who, "when": when, "kind": "slack", "text": msg}
+        if ts:
+            row["ts"] = ts
+        found.append(row)
+    if found:
+        return found
+    # Thread open format: parent + Reply N of M with From:/Time:/Message TS:/body
+    thread = re.compile(
+        r"(?:===\s*THREAD PARENT MESSAGE\s*===|---\s*Reply\s+\d+\s+of\s+\d+\s*---)\s*"
+        r"From:\s*(.+?)\nTime:\s*(.+?)\nMessage TS:\s*([0-9.]+)\n(.*?)(?=\n---\s*Reply\s+\d+|\n===|\Z)",
+        re.S,
+    )
+    for match in thread.finditer(body):
+        who = re.sub(r"\s+", " ", match.group(1)).strip()
+        who = re.sub(r"\s*<[^>]*>\s*", " ", who).strip()
+        who = re.sub(r"\s*\([A-Z0-9]+\)\s*$", "", who).strip()
+        when = re.sub(r"\s+", " ", match.group(2)).strip()
+        ts = (match.group(3) or "").strip()
+        msg = re.sub(r"\s+", " ", match.group(4)).strip()
+        msg = re.sub(r"\s*Reactions:.*$", "", msg).strip()
+        try:
+            msg = _sanitize_mod().plain_slack_mentions(msg)
+        except Exception:
+            pass
+        if not msg or who.lower() == "slackbot" or _SLACK_BOT_HIT.search(who):
             continue
         row = {"who": who, "when": when, "kind": "slack", "text": msg}
         if ts:
@@ -7475,15 +7526,17 @@ Slack:
 - A closed loop is a thank-you, an ack, a done, a "I'll update the customer", or any last line that settles the thread. An open loop is a question you asked, a next step you still owe, or a reply you are still waiting on.
 - Drop public #help / #support / #ask shouts with no @ you.
 - A `- swarmCase:` clip is the thread from the case Swarm record. Read it. Keep it only when the loop is still open. Label is "#{case} — #{channel}".
-- A channel thread is here only because you were @mentioned or you wrote in it. Keep it only when the loop is still open. Do not keep it only because you are in the channel.
+- A channel thread is here only because you were @mentioned or you wrote in it. Do not keep it only because you are in the channel.
+- If you were @mentioned (including a winners / recognition / awards list, or a congratulations reply that tags you): KEEP the channel card. When no reply is owed, the peek says it is awareness / FYI — still keep the row. Do not silent-drop an @mention because the channel name has "broadcast" or because you already said thank you.
+- Keep a channel or DM when the loop is still open (someone else spoke last with an ask, or your last line still needs their answer).
+- Drop only when you were not @mentioned and the loop is closed: pure self-authored noise with no tag, huddle-over with no ask, or thanks that say they will update the customer and you were not the person tagged for awareness.
 - Do not put a `#sev1-` channel on the Slack card. A `- sev1Case:` clip is for the case, not a Slack row.
 - Keep GUS Bot Work Notifier posts. Do not drop them because they are a bot. Those posts are investigation updates. LAP updates are not in this bot. Investigation SLA is not in this bot.
 - Keep PSBot only in the group conversation it opens with you and your current manager. In that conversation: "has an SLO due" is a warning, "Out of SLO" is already late, and "long running category" names the Support Contact. Drop PSBot posts in any other channel.
 - Keep a Slackbot file titled "ALERT! 15 Minute SLA Warning" and a DM that says a named case will breach or must meet SLA.
 - Drop "SLA REMINDER - Schedule started" rota pings.
-- Closing reactions (ack, white_check_mark, eyes as acknowledgment) close the loop. Drop that DM or thread.
-- Drop FYI, huddle over, and thanks that say they will update the customer.
-- Skip STORM and broadcast FYI. Do not skip the PSBot group conversation with the current manager.
+- Closing reactions (ack, white_check_mark, eyes as acknowledgment) can close an ask-thread. They do not drop an @mention recognition / congratulations card — keep that as FYI.
+- Skip STORM bot noise. Do not skip a human @mention in a broadcast or recognition channel. Do not skip the PSBot group conversation with the current manager.
 - You group Slack. Python does not.
 - One card per DM person. One card per channelId, including a group conversation. Do not emit one card per message.
 - Keep the group card when any message in that group is still an open ask. A later "okay", "got it", or a closed topic does not drop the other messages. The peek states each ask that is still open. Omit the group only when every message in it is a closed loop.
@@ -7526,6 +7579,150 @@ def inbox_classify_prompt() -> str:
     )
 
 
+def _slack_payload_items(payload: dict) -> list[dict]:
+    items: list[dict] = []
+    slack = payload.get("slack") if isinstance(payload.get("slack"), dict) else {}
+    for it in slack.get("items") or []:
+        if isinstance(it, dict):
+            items.append(it)
+    for grp in slack.get("groups") or []:
+        if not isinstance(grp, dict):
+            continue
+        for it in grp.get("items") or []:
+            if isinstance(it, dict):
+                items.append(it)
+    return items
+
+
+def _clip_mentions_me(clip: str, me: str, name: str = "") -> bool:
+    body = _unwrap_clip(clip)
+    uid = str(me or "").strip()
+    if uid and f"<@{uid}" in body:
+        return True
+    # Opened clips sometimes flatten mentions to the display name.
+    who = str(name or "").strip()
+    if len(who) >= 5 and re.search(r"\b" + re.escape(who) + r"\b", body, re.I):
+        if re.search(
+            r"congratulat|award|innovator|winner|recognit|well deserved|@channel",
+            body,
+            re.I,
+        ):
+            return True
+    return False
+
+
+def _is_self_only_noise(row: dict, data: dict | None) -> bool:
+    """Self-authored channel posts with no @me and no recognition context."""
+    if row.get("mentioned") is True:
+        return False
+    clip = str(row.get("openedClip") or row.get("snippet") or "")
+    me = str((data or {}).get("slackUserId") or "U03PRB7ADAL")
+    name = str((data or {}).get("name") or "")
+    if _clip_mentions_me(clip, me, name):
+        return False
+    if row.get("lastHumanIsMe") is True and str(row.get("channelId") or "")[:1] in "CG":
+        # Authored-only channel posts (e.g. day-planner notes) stay dropped.
+        return not re.search(r"congratulat|award|innovator|winner|recognit", clip, re.I)
+    return False
+
+
+def reinstate_slack_mention_awareness(payload: dict | None = None) -> dict:
+    """Python safety net: never silent-drop an opened @mention channel thread."""
+    src = pathlib.Path("/tmp/plan-inbox.json")
+    if payload is None:
+        try:
+            payload = json.loads(src.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {"inboxReviewed": True, "slack": {"items": [], "groups": []}, "mail": {"groups": []}}
+    if not isinstance(payload, dict):
+        payload = {"inboxReviewed": True, "slack": {"items": [], "groups": []}, "mail": {"groups": []}}
+    data: dict = {}
+    for path in (pathlib.Path("/tmp/plan.json"), pathlib.Path("/tmp/planner-gather.json")):
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(loaded, dict) and (loaded.get("slackCandidates") or loaded.get("name")):
+            data = loaded
+            break
+    me = str(data.get("slackUserId") or "U03PRB7ADAL")
+    name = str(data.get("name") or "")
+    kept = _slack_payload_items(payload)
+    seen: set[str] = set()
+    for it in kept:
+        for key in (
+            str(it.get("id") or ""),
+            str(it.get("channelId") or ""),
+            f"{it.get('channelId') or ''}:{it.get('ts') or it.get('threadTs') or ''}",
+        ):
+            if key and key != ":":
+                seen.add(key)
+    added = 0
+    for row in data.get("slackCandidates") or []:
+        if not isinstance(row, dict) or row.get("done") is True:
+            continue
+        if row.get("sev1Case") or row.get("sev1Channel"):
+            continue
+        cid = str(row.get("channelId") or "")
+        if cid[:1] not in "CG":
+            continue
+        if not (row.get("opened") or row.get("openedClip")):
+            continue
+        clip = str(row.get("openedClip") or row.get("snippet") or "")
+        if not (
+            row.get("mentioned") is True
+            or _clip_mentions_me(clip, me, name)
+        ):
+            continue
+        if _is_self_only_noise(row, data):
+            continue
+        ident = str(row.get("id") or "")
+        keys = {ident, cid, f"{cid}:{row.get('threadTs') or row.get('ts') or ''}"}
+        if keys & seen:
+            continue
+        channel = str(row.get("channel") or "")
+        if channel and not channel.startswith("#"):
+            channel = "#" + channel.lstrip("#")
+        label = channel or (f"#{cid}" if cid else "Slack")
+        item = {
+            "id": ident or f"slack-{cid}",
+            "label": label[:160],
+            "slackUrl": row.get("slackUrl") or "",
+            "channelId": cid,
+            "channel": channel or label,
+            "ts": row.get("ts") or row.get("threadTs") or "",
+            "from": row.get("from") or row.get("lastHuman") or "",
+            "unread": bool(row.get("unread")),
+            "detail": "You were @mentioned in this channel.",
+            "peek": {
+                "summary": (
+                    "You were @mentioned in this channel (recognition, congratulations, "
+                    "or a direct tag). No reply is required unless the peek names an ask — "
+                    "this card is awareness so the mention is not missed."
+                )
+            },
+        }
+        kept.append(item)
+        for key in keys:
+            if key and key != ":":
+                seen.add(key)
+        added += 1
+    if added:
+        append_plan_step(
+            kind="log",
+            label=f"Restored {added} @mention channel card{'s' if added != 1 else ''} the classifier dropped",
+        )
+    payload["inboxReviewed"] = True
+    payload["slack"] = {"items": kept, "groups": []}
+    if not isinstance(payload.get("mail"), dict):
+        payload["mail"] = {"groups": []}
+    try:
+        src.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    return payload
+
+
 def merge_classified_inbox() -> bool:
     src = pathlib.Path("/tmp/plan-inbox.json")
     dest = pathlib.Path("/tmp/plan-ai.json")
@@ -7535,6 +7732,7 @@ def merge_classified_inbox() -> bool:
         return False
     if not isinstance(classified, dict) or classified.get("inboxReviewed") is not True:
         return False
+    classified = reinstate_slack_mention_awareness(classified)
     try:
         ai = json.loads(dest.read_text(encoding="utf-8")) if dest.is_file() else {}
     except (OSError, json.JSONDecodeError):
@@ -7557,7 +7755,8 @@ def _inbox_repair_prompt(gaps: list[str]) -> str:
     lines = "\n".join("- " + g for g in gaps[:12])
     return (
         "The Slack and Mail file is not ready. Fix only these. "
-        "A thread or DM stays off the list when this engineer's last reply closed the loop. "
+        "Keep an @mention recognition or congratulations card even when no reply is owed. "
+        "A thread or DM with no @mention stays off the list when this engineer's last reply closed the loop. "
         "List it when that last reply left the loop open. "
         "Do not add a #sev1- channel. "
         "Each kept row needs a peek summary you write: 2-4 plain sentences. "
@@ -7710,6 +7909,7 @@ def classify_inbox(run_cli) -> bool:
         repaired = _load_reviewed_inbox(out)
         if repaired is not None:
             merged = repaired
+    merged = reinstate_slack_mention_awareness(merged)
     out.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
     append_plan_step(kind="log", label="Slack and Gmail filtered")
     return True
