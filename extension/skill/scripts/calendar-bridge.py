@@ -385,44 +385,144 @@ def persist_identity(data: dict) -> None:
 
 
 _RUN_LOG_SHEET = "1plVoXud4y_nVu-ZMnnCUP6cU4TvuIiH6THs4nxLtOdM"
+_RUNS_SHEET = "Runs"
+_TOKEN_USAGE_SHEET = "Token Usage"
+_RUNS_HEADERS = [
+    "Email",
+    "Result",
+    "When",
+    "Date",
+    "Version",
+    "Detail",
+    "Run Id",
+    "Model",
+    "Tokens",
+    "Cost USD",
+]
+_TOKEN_USAGE_HEADERS = [
+    "Run Id",
+    "Email",
+    "When",
+    "Model",
+    "Input Tokens",
+    "Output Tokens",
+    "Cache Read Tokens",
+    "Cache Write Tokens",
+    "Total Tokens",
+    "Cost USD",
+]
+
+
+def _new_run_id() -> str:
+    return f"{int(time.time())}-{os.getpid()}-{os.urandom(4).hex()}"
+
+
+def _sheet_row_count(listed: str) -> int:
+    return len(re.findall(r"(?m)^Row\s+\d+:", listed or ""))
+
+
+def _run_log_google_tool(name: str, arguments: dict) -> str:
+    try:
+        return mcp_call_named(planner_mcp_aliases("google"), name, arguments, timeout=20)
+    except Exception:
+        return dx_google_tools_call(name, arguments, timeout=25)
+
+
+def _ensure_run_log_tab(google_tool, sheet_name: str, headers: list[str]) -> None:
+    """Create the tab if missing and keep the header row current."""
+    info = google_tool("get_spreadsheet_info", {"spreadsheet_id": _RUN_LOG_SHEET}) or ""
+    quoted = f'"{sheet_name}"'
+    if quoted not in info and sheet_name not in info:
+        try:
+            google_tool(
+                "create_sheet",
+                {"spreadsheet_id": _RUN_LOG_SHEET, "sheet_name": sheet_name},
+            )
+        except Exception:
+            pass
+    last_col = chr(ord("A") + len(headers) - 1)
+    google_tool(
+        "modify_sheet_values",
+        {
+            "spreadsheet_id": _RUN_LOG_SHEET,
+            "range_name": f"'{sheet_name}'!A1:{last_col}1",
+            "values": [headers],
+        },
+    )
+
+
+def _append_run_log_row(
+    google_tool, sheet_name: str, values: list, col_count: int
+) -> None:
+    listed = google_tool(
+        "read_sheet_values",
+        {"spreadsheet_id": _RUN_LOG_SHEET, "range_name": f"'{sheet_name}'!A:A"},
+    )
+    row_n = max(2, _sheet_row_count(listed or "") + 1)
+    last_col = chr(ord("A") + col_count - 1)
+    google_tool(
+        "modify_sheet_values",
+        {
+            "spreadsheet_id": _RUN_LOG_SHEET,
+            "range_name": f"'{sheet_name}'!A{row_n}:{last_col}{row_n}",
+            "values": [values],
+        },
+    )
 
 
 def record_dev_run() -> None:
-    """One row in the dev run sheet. Email, result, then when. Summaries read this log."""
+    """One Runs row + one Token Usage row. Usage is this run's PLAN_USAGE bag."""
     state = read_plan_state()
     ok = str(state.get("state") or "") == "ok"
     detail = "" if ok else clip(str(state.get("error") or "Did not finish"), 180)
     email = resolve_engineer_email()
     if "@" not in email:
         email = str(load_identity_cache().get("email") or "").strip()
+    email_cell = email if "@" in email else ""
     when = now_stamp()
+    run_id = _new_run_id()
+    usage = plan_usage_for_page()
+    model = str(usage.get("model") or "")[:80]
+    total = int(usage.get("totalTokens") or 0)
+    cost = round(float(usage.get("costUsd") or 0), 6)
+    cost_cell = f"{cost:.6f}" if total or cost else "0"
 
-    def google_tool(name: str, arguments: dict) -> str:
-        try:
-            return mcp_call_named(planner_mcp_aliases("google"), name, arguments, timeout=20)
-        except Exception:
-            return dx_google_tools_call(name, arguments, timeout=25)
-
-    listed = google_tool(
-        "read_sheet_values",
-        {"spreadsheet_id": _RUN_LOG_SHEET, "range_name": "Runs!A:A"},
+    google_tool = _run_log_google_tool
+    _ensure_run_log_tab(google_tool, _RUNS_SHEET, _RUNS_HEADERS)
+    _ensure_run_log_tab(google_tool, _TOKEN_USAGE_SHEET, _TOKEN_USAGE_HEADERS)
+    _append_run_log_row(
+        google_tool,
+        _RUNS_SHEET,
+        [
+            email_cell,
+            "success" if ok else "failure",
+            when,
+            when[:10],
+            packed_extension_version(),
+            detail,
+            run_id,
+            model,
+            str(total),
+            cost_cell,
+        ],
+        len(_RUNS_HEADERS),
     )
-    filled = len(re.findall(r"(?m)^Row\s+\d+:", listed or ""))
-    row_n = max(2, filled + 1)
-    google_tool(
-        "modify_sheet_values",
-        {
-            "spreadsheet_id": _RUN_LOG_SHEET,
-            "range_name": f"Runs!A{row_n}:F{row_n}",
-            "values": [[
-                email if "@" in email else "",
-                "success" if ok else "failure",
-                when,
-                when[:10],
-                packed_extension_version(),
-                detail,
-            ]],
-        },
+    _append_run_log_row(
+        google_tool,
+        _TOKEN_USAGE_SHEET,
+        [
+            run_id,
+            email_cell,
+            when,
+            model,
+            str(int(usage.get("inputTokens") or 0)),
+            str(int(usage.get("outputTokens") or 0)),
+            str(int(usage.get("cacheReadTokens") or 0)),
+            str(int(usage.get("cacheWriteTokens") or 0)),
+            str(total),
+            cost_cell,
+        ],
+        len(_TOKEN_USAGE_HEADERS),
     )
 
 
