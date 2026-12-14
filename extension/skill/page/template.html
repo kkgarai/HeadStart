@@ -2603,8 +2603,12 @@
       var ELIGIBLE_DECLINE_KEY = "headstart-eligible-declined";
       function eligibleShown() {
         try {
-          return localStorage.getItem(ELIGIBLE_SHOW_KEY) === "1";
+          var saved = localStorage.getItem(ELIGIBLE_SHOW_KEY);
+          if (saved === "0") return false;
+          if (saved === "1") return true;
         } catch (e) {}
+        if (data && data.eligibleEngagementsShown === true) return true;
+        if (data && data.eligibleEngagementsShown === false) return false;
         return false;
       }
       function syncEligibleToggle() {
@@ -5737,9 +5741,12 @@
       }
       syncEligibleToggle();
       document.getElementById("eligible-toggle").onclick = function () {
-        try { localStorage.setItem(ELIGIBLE_SHOW_KEY, eligibleShown() ? "0" : "1"); } catch (e) {}
+        var next = !eligibleShown();
+        try { localStorage.setItem(ELIGIBLE_SHOW_KEY, next ? "1" : "0"); } catch (e) {}
+        data.eligibleEngagementsShown = next;
         syncEligibleToggle();
         renderApp();
+        persistBriefing().catch(function () {});
       };
       document.getElementById("notepad-btn").onclick = openNotepad;
       document.getElementById("notepad-close").onclick = closeNotepad;

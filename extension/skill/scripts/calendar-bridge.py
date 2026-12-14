@@ -8282,6 +8282,17 @@ def publish_plan_inprocess(path: pathlib.Path) -> str:
         return clip(str(exc), 300)
 
 
+def carry_eligible_shown(data: dict, prev: dict | None) -> None:
+    """Keep Show or Hide from the page the last run published."""
+    if not isinstance(data, dict):
+        return
+    shown = data.get("eligibleEngagementsShown")
+    if isinstance(prev, dict) and isinstance(prev.get("eligibleEngagementsShown"), bool):
+        shown = prev.get("eligibleEngagementsShown")
+    if isinstance(shown, bool):
+        data["eligibleEngagementsShown"] = shown
+
+
 def salvage_publish_plan(started_epoch: float) -> bool:
     """Publish when Peek landed. Inbox may be last good Slack/Mail if the model died mid-open."""
     global LAST_CHECK_FAILS, LAST_PUBLISH_ERROR
@@ -8315,6 +8326,7 @@ def salvage_publish_plan(started_epoch: float) -> bool:
         except Exception:
             pass
         attach_run_usage(data)
+        carry_eligible_shown(data, prev if isinstance(prev, dict) else None)
         path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     except (OSError, json.JSONDecodeError, Exception) as exc:
         append_plan_step(kind="log", label="Publish skipped: " + clip(str(exc), 220))
