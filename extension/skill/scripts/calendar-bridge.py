@@ -3660,17 +3660,31 @@ def fetch_owned_open_cases() -> list[dict]:
             rows = []
             offset = 0
             queried = False
+            include_engagement = True
+            base_fields = (
+                "Id, CaseNumber, Subject, Description, Status, Severity_Level__c, LastModifiedDate, "
+                "SE_Initial_Response_Status__c, SE_Target_Response__c, First_Response_Date_Time__c, "
+                "GUS_Investigation_Number__c, Display_Bug__c"
+            )
+            engagement_fields = (
+                base_fields
+                + ", AX_Eligible_ProactiveEngagementType__c, AX_ProactiveEngagementConsent__c"
+            )
             while offset <= 2000:
+                fields = engagement_fields if include_engagement else base_fields
                 soql = (
-                    "SELECT Id, CaseNumber, Subject, Description, Status, Severity_Level__c, LastModifiedDate, "
-                    "SE_Initial_Response_Status__c, SE_Target_Response__c, First_Response_Date_Time__c, "
-                    "GUS_Investigation_Number__c, Display_Bug__c "
-                    "FROM Case WHERE OwnerId = '%s' AND IsClosed = false "
+                    "SELECT "
+                    + fields
+                    + " FROM Case WHERE OwnerId = '%s' AND IsClosed = false "
                     "ORDER BY LastModifiedDate DESC LIMIT 80 OFFSET %d" % (uid, offset)
                 )
                 text = mcp_call_named(ORGCS_MCP_NAMES, "soqlQuery", {"q": soql}, timeout=25)
                 status, chunk = parse_soql_result(text)
                 if status != "ok":
+                    # A missing engagement field must not drop the owned queue.
+                    if include_engagement and offset == 0 and not rows:
+                        include_engagement = False
+                        continue
                     # Keep the earlier snapshot from gather. Do not stamp empty.
                     return _sidecar_owned_cases()
                 queried = True
@@ -3686,6 +3700,68 @@ def fetch_owned_open_cases() -> list[dict]:
     except Exception:
         pass
     return _sidecar_owned_cases()
+
+
+_ELIGIBLE_TYPES = {"onboarding", "success review", "expert coaching"}
+_ELIGIBLE_OFF_CONSENT = {"accepted", "declined", "not ready", "not right contact"}
+
+
+def _eligible_case(row: dict) -> bool:
+    """Open owned case with a real engagement type and a consent that still belongs on the list."""
+    if not isinstance(row, dict) or _row_is_closed_case(row):
+        return False
+    kind = str(row.get("AX_Eligible_ProactiveEngagementType__c") or "").strip().lower()
+    if kind not in _ELIGIBLE_TYPES:
+        return False
+    consent = str(row.get("AX_ProactiveEngagementConsent__c") or "").strip().lower()
+    if consent in _ELIGIBLE_OFF_CONSENT:
+        return False
+    num = str(row.get("CaseNumber") or "").strip()
+    cid = str(row.get("Id") or "").strip()
+    return bool(num and cid)
+
+
+def fill_eligible_engagements(data: dict, rows: list | None) -> None:
+    """Display-only section. Does not mark cases taken, so they stay on the other lists."""
+    sections = data.get("sections")
+    if not isinstance(sections, list):
+        return
+    kept = [
+        sec
+        for sec in sections
+        if not (
+            isinstance(sec, dict)
+            and re.search(r"eligible engagement", str(sec.get("title") or ""), re.I)
+        )
+    ]
+    items = []
+    seen: set[str] = set()
+    for row in rows or []:
+        if not _eligible_case(row):
+            continue
+        num = str(row.get("CaseNumber") or "").strip()
+        if num in seen:
+            continue
+        seen.add(num)
+        cid = str(row.get("Id") or "").strip()
+        sev = _sev_short(str(row.get("Severity_Level__c") or ""))
+        status = str(row.get("Status") or "").strip()
+        ir_bit = "IR pending" if ir_is_pending(row) else ""
+        items.append(
+            {
+                "id": f"eligible-{num}",
+                "kind": "case",
+                "label": _short_watch_label(num, str(row.get("Subject") or "")),
+                "detail": " · ".join(part for part in (sev, status, ir_bit) if part),
+                "engagementType": str(row.get("AX_Eligible_ProactiveEngagementType__c") or "").strip(),
+                "status": status,
+                "caseNumber": num,
+                "caseUrl": ORGCS_CASE_URL.format(id=cid),
+            }
+        )
+    if items:
+        kept.append({"title": "Eligible engagements", "open": True, "items": items})
+    data["sections"] = kept
 
 
 def repair_plan_payload(
@@ -3825,6 +3901,7 @@ def repair_plan_payload(
         else:
             watch_sec["empty"] = "No action needed — clear"
         data["openCases"] = len(rows)
+        fill_eligible_engagements(data, rows)
         fill_needs_peek(data, rows, wipe_summary=wipe_peek_summary)
     if refresh_inbox is None:
         refresh_inbox = data.get("inboxReviewed") is not True
@@ -4192,7 +4269,7 @@ def fill_case_peeks(
             continue
         title = str(sec.get("title") or "")
         if not re.search(
-            r"needs (us|you) now|still watching|no action needed|follow-up due",
+            r"needs (us|you) now|still watching|no action needed|follow-up due|eligible engagement",
             title,
             re.I,
         ):
@@ -14232,7 +14309,8 @@ def fetch_prompt_for_ids(ids: list[str]) -> str:
         "Then mcp__orgcs__soqlQuery: "
         "SELECT Id, CaseNumber, Subject, Status, Severity_Level__c, LastModifiedDate, IsClosed, "
         "SE_Initial_Response_Status__c, SE_Target_Response__c, First_Response_Date_Time__c, "
-        "GUS_Investigation_Number__c, Display_Bug__c "
+        "GUS_Investigation_Number__c, Display_Bug__c, "
+        "AX_Eligible_ProactiveEngagementType__c, AX_ProactiveEngagementConsent__c "
         "FROM Case WHERE OwnerId = '<that Id>' AND IsClosed = false "
         "ORDER BY LastModifiedDate DESC LIMIT 80 (never Description). "
         "Write {\"records\":[...]} to /tmp/owned-cases.json. "

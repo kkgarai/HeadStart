@@ -957,6 +957,22 @@
       padding: 8px 12px;
       grid-template-columns: minmax(0, 1fr);
     }
+    .touch .row.eligible-off {
+      background: var(--chip);
+      box-shadow: inset 3px 0 0 var(--muted);
+    }
+    .touch .row.eligible-off .label,
+    .touch .row.eligible-off .detail,
+    .touch .row.eligible-off .case-meta {
+      color: var(--muted);
+    }
+    button.btn.eligible-toggle[aria-pressed="true"] {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+    }
+    button.btn.eligible-toggle[aria-pressed="false"] {
+      color: var(--muted);
+    }
     .band.later .row { padding: 10px 14px; }
     .band.later .head { padding: 12px 16px; }
     .band.later .blurb {
@@ -1997,6 +2013,7 @@
         </svg>
       </button>
       <button type="button" class="btn" id="notepad-btn">Notepad</button>
+      <button type="button" class="btn eligible-toggle" id="eligible-toggle" aria-pressed="true" title="Show eligible engagements above Follow-up due">Eligible engagements</button>
       </div>
       <!-- Help and Feedback stay on the extension bar. Do not put them on this toolbar. -->
       <div class="toolbar-end">
@@ -2578,6 +2595,41 @@
       function followSectionTitle(title) {
         var t = String(title || "").replace(/^[^\w#]+/, "").replace(/\s*\([^)]*\)\s*$/, "").trim();
         return /^(follow-up due|needs a touch|follow up due)$/i.test(t);
+      }
+      function isEligibleSection(sec) {
+        return /eligible engagement/.test(sectionKey(sec && sec.title));
+      }
+      var ELIGIBLE_SHOW_KEY = "headstart-eligible";
+      var ELIGIBLE_DECLINE_KEY = "headstart-eligible-declined";
+      function eligibleShown() {
+        try {
+          if (localStorage.getItem(ELIGIBLE_SHOW_KEY) === "0") return false;
+        } catch (e) {}
+        return true;
+      }
+      function syncEligibleToggle() {
+        var btn = document.getElementById("eligible-toggle");
+        if (btn) btn.setAttribute("aria-pressed", eligibleShown() ? "true" : "false");
+      }
+      function declinedEligible() {
+        try {
+          var raw = JSON.parse(localStorage.getItem(ELIGIBLE_DECLINE_KEY) || "[]");
+          if (!Array.isArray(raw)) return [];
+          return raw.map(function (id) { return String(id || "").replace(/\D/g, ""); }).filter(Boolean);
+        } catch (e) { return []; }
+      }
+      function eligibleDeclined(num) {
+        var n = String(num || "").replace(/\D/g, "");
+        return !!(n && declinedEligible().indexOf(n) >= 0);
+      }
+      function toggleEligibleDecline(num) {
+        var n = String(num || "").replace(/\D/g, "");
+        if (!n) return;
+        var ids = declinedEligible();
+        var on = ids.indexOf(n) >= 0;
+        ids = ids.filter(function (id) { return id !== n; });
+        if (!on) ids.push(n);
+        try { localStorage.setItem(ELIGIBLE_DECLINE_KEY, JSON.stringify(ids)); } catch (e) {}
       }
       function gusSectionTitle(title) {
         var t = String(title || "").replace(/^[^\w#]+/, "").replace(/\s*\([^)]*\)\s*$/, "").trim();
@@ -3619,6 +3671,19 @@
           bitsMail.push('<div class="msg" data-id="' + esc(s.id) + '" hidden></div>');
           return bitsMail.join("");
         }
+        if (isEligibleSection(sec)) {
+          if (s.caseUrl) {
+            primary.push('<a class="btn case" href="' + esc(s.caseUrl) + '" target="_blank" rel="noopener">Engage</a>');
+          }
+          primary.push('<a class="btn task js-task" data-id="' + esc(s.id) + '" href="' + esc(gtaskUrl(s)) + '" target="_blank" rel="noopener">Add Task</a>');
+          var eligiblePeek = peekButton(item);
+          if (eligiblePeek) primary.push(eligiblePeek);
+          primary.push('<button type="button" class="btn js-eligible-decline" data-case="' + esc(s.caseNumber || "") + '">Decline</button>');
+          var bitsEligible = [];
+          if (primary.length) bitsEligible.push('<div class="action-row">' + primary.join("") + "</div>");
+          bitsEligible.push('<div class="msg" data-id="' + esc(s.id) + '" hidden></div>');
+          return bitsEligible.join("");
+        }
         var askTime = meetingNeedsTime(item, sec);
         if (s.caseUrl && !askTime) {
           primary.push('<a class="btn case" href="' + esc(s.caseUrl) + '" target="_blank" rel="noopener">Case</a>');
@@ -3895,6 +3960,7 @@
           [/quick win/, "Under 5 minutes each. Batch these first."],
           [/unblocked/, "Blocker cleared since last logout. Close the loop with the customer."],
           [/(still watching|^watch\b|no action needed)/, "Peek only. Not due a follow-up. Do not re-nudge."],
+          [/eligible engagement/, "Open cases eligible for a proactive engagement. They also stay in the other lists."],
           [/needs a touch|follow-up due|follow up due/, "Quiet past hold. A public update is owed."],
           [/^slack\b/, "Threads and DMs that still need you."],
           [/^(mail|email|gmail)\b/, "Asks in Gmail that still need a reply or a click. Not newsletters."],
@@ -4057,6 +4123,10 @@
         if (isSlackRow(item, sec) && /^candidate$/i.test(detailSrc.trim())) detailSrc = "";
         var closeout = /before you log off|tomorrow/.test(sectionKey(sec && sec.title));
         var meta = later && !closeout ? "" : caseMetaLine(item);
+        if (isEligibleSection(sec)) {
+          var etype = String(item.engagementType || "").trim();
+          if (etype) meta = meta ? etype + " · " + meta : etype;
+        }
         if (meta) {
           detailSrc = detailSrc.replace(/^(Sev\s*\d+)\s*·\s*[^·]+(?:\s*·\s*)?/i, "");
         }
@@ -4069,6 +4139,7 @@
         if (isSlackRow(item, sec)) cls += " slack-row";
         if (isMailRow(item, sec)) cls += " mail-row";
         if (quick) cls += " quick-row";
+        if (isEligibleSection(sec) && eligibleDeclined(item.caseNumber)) cls += " eligible-off";
         if (canComplete(item, sec) && isDone(item.id)) cls += " done";
         var actions = actionHtml(item, sec);
         var timedAttr = (item.startStamp && item.endStamp)
@@ -4390,6 +4461,7 @@
       }
       function displayTitle(title) {
         var t = String(title || "").replace(/\s*\(\d+\)\s*$/, "").trim();
+        if (/eligible engagement/i.test(t)) return "Eligible engagements";
         if (/needs (us|you) now/i.test(t)) return "Needs us now";
         if (/needs a touch|follow-up due|follow up due/i.test(t)) return "Follow-up due";
         if (/still watching|^watch\b/i.test(t)) return "No action needed";
@@ -4410,6 +4482,7 @@
           /^(mail|email|gmail)\b/,
           /^gus\b/,
           /quick win/,
+          /eligible engagement/,
           /needs a touch|follow-up due|follow up due/,
           /still watching|^watch\b|no action/,
           /today['’]?s plan|^calendar$|^day plan|rest of day/,
@@ -4417,7 +4490,7 @@
           /tomorrow/
         ];
         for (var i = 0; i < order.length; i++) {
-          if (order[i].test(t) || (i === 8 && isPlanTitle(sec && sec.title))) return i;
+          if (order[i].test(t) || (i === 9 && isPlanTitle(sec && sec.title))) return i;
         }
         return 80;
       }
@@ -4426,6 +4499,7 @@
         if (/^notepad\b/.test(t)) return "act";
         if (isPlanTitle(sec && sec.title) || isPlanTitle(t)) return "plan";
         if (/needs (us|you) now|customer asked|meetings to|quick win/.test(t) || /^slack\b/.test(t) || /^(mail|email|gmail)\b/.test(t) || /^gus\b/.test(t)) return "act";
+        if (/eligible engagement/.test(t)) return "touch";
         if (/needs a touch|follow-up due|follow up due/.test(t)) return "touch";
         if (/still watching|^watch\b|no action/.test(t)) return "idle";
         return "later";
@@ -5245,6 +5319,7 @@
         var bands = { act: "", plan: "", touch: "", idle: "", later: "" };
         function paint(sec) {
           if (!sec || !sec.title || skipPageSection(sec)) return;
+          if (isEligibleSection(sec) && !eligibleShown()) return;
           var items = dropAssembled(sec.items || []);
           if (followSectionTitle(sec.title)) {
             items.sort(function (a, b) {
@@ -5654,6 +5729,12 @@
         layer.classList.remove("is-open");
         layer.setAttribute("aria-hidden", "true");
       }
+      syncEligibleToggle();
+      document.getElementById("eligible-toggle").onclick = function () {
+        try { localStorage.setItem(ELIGIBLE_SHOW_KEY, eligibleShown() ? "0" : "1"); } catch (e) {}
+        syncEligibleToggle();
+        renderApp();
+      };
       document.getElementById("notepad-btn").onclick = openNotepad;
       document.getElementById("notepad-close").onclick = closeNotepad;
       document.getElementById("notepad-backdrop").onclick = closeNotepad;
@@ -5818,6 +5899,13 @@
         if (doneBtn) {
           ev.preventDefault();
           toggleDone(doneBtn.getAttribute("data-id"));
+          return;
+        }
+        var declineBtn = ev.target.closest(".js-eligible-decline");
+        if (declineBtn) {
+          ev.preventDefault();
+          toggleEligibleDecline(declineBtn.getAttribute("data-case"));
+          renderApp();
           return;
         }
         var peekBtn = ev.target.closest(".js-peek");
