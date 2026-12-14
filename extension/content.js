@@ -215,7 +215,10 @@ document.addEventListener("click", (ev) => {
       if (String(it.id || "").indexOf("plan-follow-") === 0) extra.push(it);
     });
     extra.forEach((it) => {
-      edpItemKeys(it).forEach((k) => writeKey(k, it.done === true));
+      edpItemKeys(it).forEach((k) => {
+        if (it.done !== true && String(k).indexOf("case:") === 0) return;
+        writeKey(k, it.done === true);
+      });
     });
     await saveLedger(ledger);
     writeBriefing(data);

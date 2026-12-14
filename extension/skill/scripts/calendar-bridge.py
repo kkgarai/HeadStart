@@ -3760,7 +3760,7 @@ def fill_eligible_engagements(data: dict, rows: list | None) -> None:
             }
         )
     if items:
-        kept.append({"title": "Eligible engagements", "open": True, "items": items})
+        kept.append({"title": "Eligible Engagements", "open": True, "items": items})
     data["sections"] = kept
 
 

@@ -2013,7 +2013,7 @@
         </svg>
       </button>
       <button type="button" class="btn" id="notepad-btn">Notepad</button>
-      <button type="button" class="btn eligible-toggle" id="eligible-toggle" aria-pressed="true" title="Show eligible engagements above Follow-up due">Eligible engagements</button>
+      <button type="button" class="btn eligible-toggle" id="eligible-toggle" aria-pressed="true" title="Show or hide Eligible Engagements above Follow-up due">Hide Eligible Engagements</button>
       </div>
       <!-- Help and Feedback stay on the extension bar. Do not put them on this toolbar. -->
       <div class="toolbar-end">
@@ -2609,7 +2609,10 @@
       }
       function syncEligibleToggle() {
         var btn = document.getElementById("eligible-toggle");
-        if (btn) btn.setAttribute("aria-pressed", eligibleShown() ? "true" : "false");
+        if (!btn) return;
+        var on = eligibleShown();
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+        btn.textContent = on ? "Hide Eligible Engagements" : "Show Eligible Engagements";
       }
       function declinedEligible() {
         try {
@@ -3255,7 +3258,9 @@
             ? "All leftover mail handled."
             : open + " leftover email" + (open !== 1 ? "s" : "") + " — review and reply. Do not park cases here.";
         }
-        writeDoneLedgerKeys(itemDoneKeys(it), allDone);
+        var blockKeys = itemDoneKeys(it);
+        if (!allDone) blockKeys = blockKeys.filter(function (k) { return k.indexOf("case:") !== 0; });
+        writeDoneLedgerKeys(blockKeys, allDone);
       }
       function syncQueuePlanBlocks(clickedId, on) {
         var mapping = [
@@ -3678,7 +3683,8 @@
           primary.push('<a class="btn task js-task" data-id="' + esc(s.id) + '" href="' + esc(gtaskUrl(s)) + '" target="_blank" rel="noopener">Add Task</a>');
           var eligiblePeek = peekButton(item);
           if (eligiblePeek) primary.push(eligiblePeek);
-          primary.push('<button type="button" class="btn js-eligible-decline" data-case="' + esc(s.caseNumber || "") + '">Decline</button>');
+          var declined = eligibleDeclined(s.caseNumber);
+          primary.push('<button type="button" class="btn js-eligible-decline' + (declined ? " on" : "") + '" data-case="' + esc(s.caseNumber || "") + '" aria-pressed="' + (declined ? "true" : "false") + '">' + (declined ? "Declined" : "Decline") + "</button>");
           var bitsEligible = [];
           if (primary.length) bitsEligible.push('<div class="action-row">' + primary.join("") + "</div>");
           bitsEligible.push('<div class="msg" data-id="' + esc(s.id) + '" hidden></div>');
@@ -4461,7 +4467,7 @@
       }
       function displayTitle(title) {
         var t = String(title || "").replace(/\s*\(\d+\)\s*$/, "").trim();
-        if (/eligible engagement/i.test(t)) return "Eligible engagements";
+        if (/eligible engagement/i.test(t)) return "Eligible Engagements";
         if (/needs (us|you) now/i.test(t)) return "Needs us now";
         if (/needs a touch|follow-up due|follow up due/i.test(t)) return "Follow-up due";
         if (/still watching|^watch\b/i.test(t)) return "No action needed";
