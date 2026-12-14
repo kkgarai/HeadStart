@@ -7948,6 +7948,95 @@ def _inbox_clip_blocks(text: str) -> list[str]:
     return [block.strip() for block in blocks if block.strip().startswith("## ")]
 
 
+def _json_closers(text: str) -> str:
+    """Closing braces for a truncated JSON value. Strings are skipped."""
+    stack: list[str] = []
+    in_str = False
+    esc = False
+    for ch in text:
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch in "{[":
+            stack.append("}" if ch == "{" else "]")
+        elif ch in "}]" and stack and stack[-1] == ch:
+            stack.pop()
+    return "".join(reversed(stack))
+
+
+def _heal_json_value(text: str) -> dict | None:
+    """Read a model JSON file that stopped mid-write. Keep the objects that closed."""
+    raw = str(text or "").strip()
+    raw = re.sub(r"^```(?:json)?\s*", "", raw, flags=re.I)
+    raw = re.sub(r"\s*```\s*$", "", raw)
+    start = raw.find("{")
+    if start < 0:
+        return None
+    raw = raw[start:]
+    try:
+        value = json.loads(raw)
+        return value if isinstance(value, dict) else None
+    except json.JSONDecodeError:
+        pass
+    try:
+        value, _end = json.JSONDecoder().raw_decode(raw)
+        if isinstance(value, dict):
+            return value
+    except json.JSONDecodeError:
+        pass
+    cut = raw
+    for _ in range(12):
+        trimmed = re.sub(r",\s*$", "", cut.rstrip())
+        try:
+            value = json.loads(trimmed + _json_closers(trimmed))
+            if isinstance(value, dict):
+                return value
+        except json.JSONDecodeError:
+            pass
+        idx = cut.rfind("}")
+        if idx <= 0:
+            break
+        cut = cut[: idx + 1]
+    return None
+
+
+def _accept_inbox_payload(loaded: object) -> dict | None:
+    if not isinstance(loaded, dict):
+        return None
+    slack = loaded.get("slack") if isinstance(loaded.get("slack"), dict) else {}
+    items = [
+        it
+        for it in (slack.get("items") or [])
+        if isinstance(it, dict) and str(it.get("id") or "").strip()
+    ]
+    for grp in slack.get("groups") or []:
+        if not isinstance(grp, dict):
+            continue
+        for it in grp.get("items") or []:
+            if isinstance(it, dict) and str(it.get("id") or "").strip():
+                items.append(it)
+    mail = loaded.get("mail") if isinstance(loaded.get("mail"), dict) else {}
+    has_mail = any(
+        isinstance(grp, dict) and grp.get("items")
+        for grp in (mail.get("groups") or [])
+    )
+    if loaded.get("inboxReviewed") is not True and not items and not has_mail:
+        return None
+    loaded["inboxReviewed"] = True
+    if not isinstance(loaded.get("slack"), dict):
+        loaded["slack"] = {"items": items, "groups": []}
+    if not isinstance(loaded.get("mail"), dict):
+        loaded["mail"] = {"groups": []}
+    return loaded
+
+
 def _load_reviewed_inbox(path: pathlib.Path) -> dict | None:
     try:
         loaded = json.loads(path.read_text(encoding="utf-8"))
@@ -7956,6 +8045,25 @@ def _load_reviewed_inbox(path: pathlib.Path) -> dict | None:
     if isinstance(loaded, dict) and loaded.get("inboxReviewed") is True:
         return loaded
     return None
+
+
+def _load_or_heal_inbox(path: pathlib.Path) -> tuple[dict | None, bool]:
+    """Valid file first. A broken file is closed locally so the cards already written stay."""
+    loaded = _load_reviewed_inbox(path)
+    if loaded is not None:
+        return loaded, False
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None, False
+    healed = _accept_inbox_payload(_heal_json_value(text))
+    if healed is None:
+        return None, False
+    try:
+        path.write_text(json.dumps(healed, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    return healed, True
 
 
 def _merge_inbox_payloads(payloads: list[dict]) -> dict:
@@ -8028,8 +8136,12 @@ def _classify_inbox_batch(run_cli, blocks: list[str], index: int, total: int) ->
         return None
     finally:
         PLAN_SYSTEM_OVERRIDE = None
-    loaded = _load_reviewed_inbox(out) or _load_reviewed_inbox(main)
+    loaded, healed = _load_or_heal_inbox(out)
     if loaded is None:
+        loaded, healed = _load_or_heal_inbox(main)
+    if healed and loaded is not None:
+        append_plan_step(kind="log", label=f"Slack batch {index} of {total} healed a broken file")
+    elif loaded is None:
         append_plan_step(kind="log", label=f"Slack batch {index} of {total} did not finish")
     return loaded
 
@@ -8057,18 +8169,28 @@ def classify_inbox(run_cli) -> bool:
         label=f"Analyzing Slack and Gmail · {len(blocks)} clips · {len(batches)} batches",
     )
     payloads: list[dict] = []
+    missed: list[int] = []
     for index, batch in enumerate(batches, 1):
         loaded = _classify_inbox_batch(run_cli, batch, index, len(batches))
         if loaded is None:
             loaded = _classify_inbox_batch(run_cli, batch, index, len(batches))
         if loaded is None:
-            append_plan_step(kind="log", label="Slack and Gmail analysis did not finish")
-            try:
-                out.unlink()
-            except OSError:
-                pass
-            return False
+            missed.append(index)
+            continue
         payloads.append(loaded)
+    if not payloads:
+        append_plan_step(kind="log", label="Slack and Gmail analysis did not finish")
+        try:
+            out.unlink()
+        except OSError:
+            pass
+        return False
+    if missed:
+        nums = ", ".join(str(n) for n in missed)
+        append_plan_step(
+            kind="log",
+            label=f"Slack batch {nums} left out. Keeping the batches that finished.",
+        )
     merged = _merge_inbox_payloads(payloads)
     gaps = _inbox_peek_gaps(merged, text)
     if gaps:
@@ -8083,7 +8205,7 @@ def classify_inbox(run_cli) -> bool:
             append_plan_step(kind="log", label="Slack and Mail peek retry could not start: " + clip(str(exc), 160))
         finally:
             PLAN_SYSTEM_OVERRIDE = None
-        repaired = _load_reviewed_inbox(out)
+        repaired, _healed = _load_or_heal_inbox(out)
         if repaired is not None:
             merged = repaired
     merged = reinstate_slack_mention_awareness(merged)
@@ -8174,11 +8296,6 @@ def salvage_publish_plan(started_epoch: float) -> bool:
             return False
         if data.get("notThePage") is True or str(data.get("kind") or "") == "planner-evidence":
             return False
-        try:
-            fetch_orgcs_identity(data)
-        except Exception:
-            pass
-        apply_live_assembled(data)
         data = apply_ai_overlay(data, started_epoch)
         try:
             fetch_orgcs_identity(data)
@@ -10909,31 +11026,117 @@ def apply_general_shift_hours(data: dict) -> None:
     data["shiftHoursFrom"] = "general"
 
 
+_REUSE_SEC = 180
+_FETCH_TRIES = 2
+_ASSEMBLED_CACHE = {"at": 0.0, "tz": "", "got": None, "err": "", "settled": False}
+_IDENTITY_CACHE = {"at": 0.0, "fields": None, "tries": 0, "settled": False}
+_IDENTITY_KEYS = (
+    "name",
+    "title",
+    "manager",
+    "email",
+    "orgcsUsername",
+    "engineerShift",
+    "shiftStart",
+    "shiftEnd",
+    "shiftHoursFrom",
+    "timezone",
+    "timezoneShort",
+)
+
+
+def clear_run_fetch_cache() -> None:
+    """Each Run Planner starts clean. A settled result, success or failure, is not fetched again."""
+    _ASSEMBLED_CACHE["at"] = 0.0
+    _ASSEMBLED_CACHE["tz"] = ""
+    _ASSEMBLED_CACHE["got"] = None
+    _ASSEMBLED_CACHE["err"] = ""
+    _ASSEMBLED_CACHE["settled"] = False
+    _IDENTITY_CACHE["at"] = 0.0
+    _IDENTITY_CACHE["fields"] = None
+    _IDENTITY_CACHE["tries"] = 0
+    _IDENTITY_CACHE["settled"] = False
+
+
+def _fresh_assembled(tz: str) -> tuple[dict, str] | None:
+    if not _ASSEMBLED_CACHE.get("settled"):
+        return None
+    if _ASSEMBLED_CACHE.get("tz") != tz:
+        return None
+    if time.time() - float(_ASSEMBLED_CACHE.get("at") or 0) >= _REUSE_SEC:
+        _ASSEMBLED_CACHE["settled"] = False
+        return None
+    got = _ASSEMBLED_CACHE.get("got")
+    return (dict(got) if isinstance(got, dict) else {}, str(_ASSEMBLED_CACHE.get("err") or ""))
+
+
+def _settle_assembled(tz: str, got: dict, err: str) -> None:
+    _ASSEMBLED_CACHE["at"] = time.time()
+    _ASSEMBLED_CACHE["tz"] = tz
+    _ASSEMBLED_CACHE["got"] = dict(got) if isinstance(got, dict) else {}
+    _ASSEMBLED_CACHE["err"] = err
+    _ASSEMBLED_CACHE["settled"] = True
+
+
+def _reuse_identity(data: dict) -> bool:
+    if not _IDENTITY_CACHE.get("settled"):
+        return False
+    if time.time() - float(_IDENTITY_CACHE.get("at") or 0) >= _REUSE_SEC:
+        _IDENTITY_CACHE["settled"] = False
+        _IDENTITY_CACHE["tries"] = 0
+        _IDENTITY_CACHE["fields"] = None
+        return False
+    fields = _IDENTITY_CACHE.get("fields")
+    if isinstance(fields, dict):
+        for key, val in fields.items():
+            if val not in (None, "") and not str(data.get(key) or "").strip():
+                data[key] = val
+    return True
+
+
+def _remember_identity(data: dict) -> None:
+    if not str(data.get("name") or "").strip():
+        _IDENTITY_CACHE["fields"] = None
+        return
+    _IDENTITY_CACHE["at"] = time.time()
+    _IDENTITY_CACHE["fields"] = {
+        key: data.get(key) for key in _IDENTITY_KEYS if data.get(key) not in (None, "")
+    }
+
+
 def apply_live_assembled(data: dict) -> None:
     if not isinstance(data, dict):
         return
     orgcs_owns = bool(str(data.get("engineerShift") or "").strip())
     previous = str(data.get("assembledSchedule") or "")
     previous_live = data.get("assembledFromCalendar") is True and bool(previous)
-    got: dict = {}
-    err = ""
-    for attempt in (1, 2):
-        reset_google_fallback()
-        _forget_failed_dx_checks()
-        _GOOGLE_HTTP_BOX["session"] = ""
-        _GOOGLE_HTTP_BOX["url"] = ""
-        _GOOGLE_HTTP_BOX["ready"] = ""
-        try:
-            got = fetch_assembled_today(str(data.get("timezone") or ""))
-            err = ""
-            break
-        except Exception as exc:
-            err = clip(str(exc), 180)
-            got = {}
+    tz = str(data.get("timezone") or "")
+    cached = _fresh_assembled(tz)
+    reused = cached is not None
+    if reused:
+        got, err = cached
+    else:
+        got = {}
+        err = ""
+        for _attempt in range(1, _FETCH_TRIES + 1):
+            reset_google_fallback()
+            _forget_failed_dx_checks()
+            _GOOGLE_HTTP_BOX["session"] = ""
+            _GOOGLE_HTTP_BOX["url"] = ""
+            _GOOGLE_HTTP_BOX["ready"] = ""
+            try:
+                got = fetch_assembled_today(tz)
+                err = ""
+                break
+            except Exception as exc:
+                err = clip(str(exc), 180)
+                got = {}
+        _settle_assembled(tz, got, err)
     if err:
         data["calendarFetchOk"] = False
         data["calendarFetchError"] = err
-        append_plan_step(kind="log", label="Calendar/Assembled fetch failed · " + err)
+        if not reused:
+            append_plan_step(kind="log", label="Calendar/Assembled fetch failed · " + err)
         if previous_live:
             data["assembledFromCalendar"] = True
             data["assembledSchedule"] = previous
@@ -10943,7 +11146,8 @@ def apply_live_assembled(data: dict) -> None:
         apply_general_shift_hours(data)
         return
     if got.get("assembledMissing"):
-        append_plan_step(kind="log", label="Assembled calendar was not on the Google calendar list")
+        if not reused:
+            append_plan_step(kind="log", label="Assembled calendar was not on the Google calendar list")
         data["calendarFetchOk"] = True
         data["assembledFromCalendar"] = False
         data["assembledSchedule"] = ""
@@ -10955,7 +11159,8 @@ def apply_live_assembled(data: dict) -> None:
     data["assembledFromCalendar"] = live
     if live:
         data["assembledSchedule"] = got["assembledSchedule"]
-        append_plan_step(kind="log", label="Assembled schedule · " + clip(str(got.get("assembledSchedule") or ""), 180))
+        if not reused:
+            append_plan_step(kind="log", label="Assembled schedule · " + clip(str(got.get("assembledSchedule") or ""), 180))
         if data.get("shiftHoursFrom") != "orgcs" and got.get("shiftStart") and got.get("shiftEnd"):
             data["shiftStart"] = got["shiftStart"]
             data["shiftEnd"] = got["shiftEnd"]
@@ -10967,7 +11172,8 @@ def apply_live_assembled(data: dict) -> None:
                 data["timezoneShort"] = got["timezoneShort"]
     else:
         data["assembledSchedule"] = ""
-        append_plan_step(kind="log", label="Assembled schedule · Nothing Scheduled")
+        if not reused:
+            append_plan_step(kind="log", label="Assembled schedule · Nothing Scheduled")
     apply_general_shift_hours(data)
 
 
@@ -11343,14 +11549,24 @@ def _soql_quote(value: str) -> str:
 
 
 def fetch_orgcs_identity(data: dict) -> None:
-    """Name, title, manager, and OrgCS shift. Every publish. Does not use a previous page."""
+    """Name, title, manager, and OrgCS shift. A success is reused for this run. Does not use a previous page."""
     if not isinstance(data, dict) or os.environ.get("DAY_PLANNER_EMPTY") == "1":
         return
+    if _reuse_identity(data):
+        return
+    if int(_IDENTITY_CACHE.get("tries") or 0) >= _FETCH_TRIES:
+        _IDENTITY_CACHE["settled"] = True
+        _IDENTITY_CACHE["at"] = time.time()
+        return
+    _IDENTITY_CACHE["tries"] = int(_IDENTITY_CACHE.get("tries") or 0) + 1
+    live_ok = False
     try:
         info = mcp_call_named(ORGCS_MCP_NAMES, "getUserInfo", {}, timeout=20)
     except Exception:
         info = ""
     profile = _profile_from_userinfo(info)
+    if str(profile.get("name") or "").strip():
+        live_ok = True
     uid = profile["id"]
     email = profile["email"]
     name = profile["name"]
@@ -11376,6 +11592,7 @@ def fetch_orgcs_identity(data: dict) -> None:
         recs = parse_soql_records(text)
         rec = recs[0] if recs else {}
     if rec:
+        live_ok = True
         name = str(rec.get("Name") or name).strip()
         title = str(rec.get("Title") or title).strip()
         mgr = rec.get("Manager") if isinstance(rec.get("Manager"), dict) else {}
@@ -11420,6 +11637,10 @@ def fetch_orgcs_identity(data: dict) -> None:
         data["manager"] = manager
     if name or title or manager:
         persist_identity(data)
+    if live_ok or int(_IDENTITY_CACHE.get("tries") or 0) >= _FETCH_TRIES:
+        _remember_identity(data)
+        _IDENTITY_CACHE["settled"] = True
+        _IDENTITY_CACHE["at"] = time.time()
 
 
 def _orgcs_identity_file() -> dict:
@@ -15075,6 +15296,7 @@ def run_plan_job_inner(token: str, model: str = "", runner_id: str = "") -> None
         append_plan_step(kind="log", label=switch_note)
     flags = {"unrecognized": False, "requested": chosen, "fatal": False, "fatal_msg": "", "runner": tool["id"]}
     reset_google_fallback()
+    clear_run_fetch_cache()
     append_plan_step(kind="log", label="Gathering evidence (cases, Slack/Mail candidates, CaseComment activity)")
     seeded = None
     try:
@@ -15355,7 +15577,6 @@ def run_plan_job_inner(token: str, model: str = "", runner_id: str = "") -> None
             kind="log",
             label=publish_label,
         )
-        repair_published_page()
         write_plan_state(
             state="ok",
             error="",
