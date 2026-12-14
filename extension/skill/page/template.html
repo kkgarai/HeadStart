@@ -2013,7 +2013,7 @@
         </svg>
       </button>
       <button type="button" class="btn" id="notepad-btn">Notepad</button>
-      <button type="button" class="btn eligible-toggle" id="eligible-toggle" aria-pressed="true" title="Show or hide Eligible Engagements above Follow-up due">Hide Eligible Engagements</button>
+      <button type="button" class="btn eligible-toggle" id="eligible-toggle" aria-pressed="false" title="Show or hide Eligible Engagements above Follow-up due">Show Eligible Engagements</button>
       </div>
       <!-- Help and Feedback stay on the extension bar. Do not put them on this toolbar. -->
       <div class="toolbar-end">
@@ -2603,9 +2603,9 @@
       var ELIGIBLE_DECLINE_KEY = "headstart-eligible-declined";
       function eligibleShown() {
         try {
-          if (localStorage.getItem(ELIGIBLE_SHOW_KEY) === "0") return false;
+          return localStorage.getItem(ELIGIBLE_SHOW_KEY) === "1";
         } catch (e) {}
-        return true;
+        return false;
       }
       function syncEligibleToggle() {
         var btn = document.getElementById("eligible-toggle");
