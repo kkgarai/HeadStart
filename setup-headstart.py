@@ -152,6 +152,70 @@ def place_launchers(root: Path) -> None:
     print(f"Copied installers into {dest}")
 
 
+def launcher_download_dir(root: Path) -> Path | None:
+    """The unzipped Netlify folder, when removing it will not touch anything else."""
+    raw = os.environ.get("HEADSTART_LAUNCHER_DIR", "").strip()
+    if not raw:
+        return None
+    src = Path(raw).expanduser().resolve()
+    dest = (root / "setup").resolve()
+    if not src.is_dir() or src == dest:
+        return None
+    home_dir = home().resolve()
+    clone = root.resolve()
+    if src in {home_dir, clone, dest}:
+        return None
+    if src.parent == home_dir and src.name in {"Downloads", "Desktop", "Documents"}:
+        return None
+    try:
+        clone.relative_to(src)
+    except ValueError:
+        pass
+    else:
+        return None
+    allowed_files = set(LAUNCHERS) | {".DS_Store", "Thumbs.db", "desktop.ini"}
+    for child in src.iterdir():
+        if child.name == "__MACOSX" and child.is_dir():
+            continue
+        if child.is_file() and child.name in allowed_files:
+            continue
+        print(f"Left the unzipped folder in place because it contains other files: {src}")
+        return None
+    if not any((dest / name).is_file() for name in LAUNCHERS):
+        return None
+    return src
+
+
+def _schedule_windows_remove(src: Path) -> None:
+    """The installer window still has this folder open. Remove it after that window closes."""
+    flags = 0x00000008 | 0x00000200 | 0x08000000
+    command = (
+        "for /L %i in (1,1,30) do @("
+        f'rmdir /s /q "{src}" >nul 2>&1 && exit /b 0'
+        " & timeout /t 1 /nobreak >nul)"
+    )
+    subprocess.Popen(
+        ["cmd", "/c", command],
+        cwd=str(home()),
+        creationflags=flags,
+        close_fds=True,
+    )
+
+
+def retire_download(root: Path) -> None:
+    """Remove the unzipped Netlify folder after its files are in setup/."""
+    src = launcher_download_dir(root)
+    if src is None:
+        return
+    if os.name == "nt":
+        _schedule_windows_remove(src)
+        print("The unzipped download folder is removed when this window closes.")
+        return
+    os.chdir(home())
+    shutil.rmtree(src)
+    print(f"Removed the unzipped download folder: {src}")
+
+
 def ensure_checkout() -> Path:
     here = this_checkout()
     if here is not None:
@@ -184,7 +248,9 @@ def ensure_checkout() -> Path:
         script = dest / "setup-headstart.py"
     if not script.is_file():
         raise SystemExit("Checkout has no setup/setup-headstart.py.")
-    os.execv(sys.executable, [sys.executable, str(script), *sys.argv[1:]])
+    result = subprocess.run([sys.executable, str(script), *sys.argv[1:]])
+    retire_download(dest)
+    raise SystemExit(result.returncode)
 
 
 class Browser:
@@ -302,6 +368,7 @@ def main() -> int:
         return 0
     root = ensure_checkout()
     print(f"HeadStart folder: {root}")
+    retire_download(root)
     browser = choose_browser(installed_browsers())
     if browser is None:
         print("No Chrome, Edge, Brave, Vivaldi, or Chromium install was found.")
