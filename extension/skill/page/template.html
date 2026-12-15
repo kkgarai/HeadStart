@@ -574,6 +574,62 @@
       .toolbar-status { font-size: 12px; color: var(--muted); max-width: 420px; }
     .toolbar-status.err { color: var(--err); }
     .notepad-dialog { width: min(520px, 100%); }
+    .leave-dialog { width: min(480px, 100%); }
+    .leave-dialog .leave-grid { display: grid; gap: 12px; margin-top: 12px; }
+    .leave-dialog fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
+    .leave-dialog legend { font-size: 12px; font-weight: 650; color: var(--muted); }
+    .leave-choices, .leave-times { display: flex; flex-wrap: wrap; gap: 8px; }
+    .leave-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .leave-field { display: flex; flex-direction: column; gap: 4px; min-width: 140px; flex: 1; }
+    .leave-field[hidden] { display: none; }
+    .leave-field span { font-size: 12px; color: var(--muted); }
+    .leave-field input {
+      height: 32px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+      font: inherit;
+      padding: 0 8px;
+    }
+    .leave-zone {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent);
+    }
+    .leave-zone .zone-k {
+      display: block;
+      font-size: 11px;
+      font-weight: 720;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+    .leave-zone strong { display: block; font-size: 15px; font-weight: 650; margin-top: 2px; }
+    .leave-zone em { display: block; font-style: normal; font-size: 12px; color: var(--muted); }
+    .leave-preview, .leave-status { margin: 0; font-size: 13px; }
+    .leave-status.err { color: var(--err); }
+    .leave-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    .leave-dialog .leave-save {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--btn-on-accent);
+    }
+    .leave-dialog .done-only { display: none; text-align: center; padding: 28px 8px 12px; }
+    .leave-dialog .done-only strong { display: block; font-size: 28px; font-weight: 650; }
+    .leave-dialog.is-done > :not(.done-only) { display: none; }
+    .leave-dialog.is-done .done-only { display: block; }
     .notepad-hint {
       margin: 0 0 14px;
       color: var(--muted);
@@ -2018,6 +2074,7 @@
       <!-- Help and Feedback stay on the extension bar. Do not put them on this toolbar. -->
       <div class="toolbar-end">
         <span class="toolbar-status" id="cal-status" hidden></span>
+        <button type="button" class="btn" id="leave-btn" title="Add PTO or Sick on your calendar">Schedule Leave</button>
         <button type="button" class="btn" id="refresh-cal" title="Reload meetings only">Refresh Calendar</button>
         <button type="button" class="btn" id="expand">Expand All</button>
         <button type="button" class="btn" id="collapse">Collapse All</button>
@@ -2038,6 +2095,53 @@
           <button type="submit" class="btn">Add</button>
         </form>
       </div>
+    </div>
+    <div id="leave-layer" class="remind-layer" hidden aria-hidden="true">
+      <div class="remind-backdrop" id="leave-backdrop"></div>
+      <form class="remind-dialog leave-dialog" id="leave-form" role="dialog" aria-modal="true" aria-labelledby="leave-title">
+        <div class="done-only"><strong>Done</strong><p class="hint">Invitation sent to assembled-calendar@salesforce.com.</p></div>
+        <button type="button" class="offline-x" id="leave-close" aria-label="Close">×</button>
+        <h2 id="leave-title">Schedule Leave</h2>
+        <p class="remind-when" id="leave-hint">One event each day. Times start from your shift and stay editable.</p>
+        <div class="leave-grid">
+          <div class="leave-zone" id="leave-zone">
+            <span class="zone-k">Timezone</span>
+            <strong id="leave-zone-name">—</strong>
+            <em id="leave-zone-id"></em>
+          </div>
+          <fieldset>
+            <legend>Type</legend>
+            <div class="leave-choices">
+              <label class="leave-chip"><input type="radio" name="leave-kind" value="PTO" checked> PTO</label>
+              <label class="leave-chip"><input type="radio" name="leave-kind" value="Sick"> Sick</label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>When</legend>
+            <div class="leave-choices">
+              <label class="leave-chip"><input type="radio" name="leave-span" value="one" checked> One Day</label>
+              <label class="leave-chip"><input type="radio" name="leave-span" value="many"> Multiple Days</label>
+            </div>
+          </fieldset>
+          <div class="leave-times">
+            <label class="leave-field"><span id="leave-start-label">Day</span><input type="date" id="leave-start" required></label>
+            <label class="leave-field" id="leave-end-wrap" hidden><span>End day</span><input type="date" id="leave-end"></label>
+          </div>
+          <fieldset>
+            <legend id="leave-time-legend">Shift times</legend>
+            <div class="leave-times">
+              <label class="leave-field"><span>Start</span><input type="time" id="leave-from" required></label>
+              <label class="leave-field"><span>End</span><input type="time" id="leave-to" required></label>
+            </div>
+          </fieldset>
+          <p class="leave-preview" id="leave-preview"></p>
+          <p class="leave-status" id="leave-status" role="status"></p>
+          <div class="leave-actions">
+            <button type="button" class="btn" id="leave-cancel">Cancel</button>
+            <button type="submit" class="btn leave-save" id="leave-save">Add To Calendar</button>
+          </div>
+        </div>
+      </form>
     </div>
     <div id="remind-layer" class="remind-layer" hidden aria-hidden="true">
       <div class="remind-backdrop"></div>
@@ -2087,6 +2191,7 @@
         <li><strong>Done</strong> strikes that block on Today’s plan and silences its reminder. Undo anytime. It does not delete Google Calendar.</li>
         <li><strong>Peek</strong> opens the case, a Slack thread, a mail, or a GUS remainder without leaving the board.</li>
         <li><strong>Refresh Calendar</strong> reloads this shift’s meetings — not cases or Slack.</li>
+        <li><strong>Schedule Leave</strong> adds one PTO or Sick event per day on your calendar and invites Assembled. The window opens only from that button.</li>
         <li><strong>Schedule Meeting</strong> opens Calendar compose. Save there, then refresh.</li>
         <li><strong>Add Task</strong> stamps a Google Task with that block’s start and end.</li>
         <li><strong>Block Calendar</strong> is a busy hold. <strong>Add Reminder</strong> is a task, not a hold.</li>
@@ -5654,6 +5759,11 @@
       });
       document.addEventListener("keydown", function (ev) {
         if (ev.key !== "Escape") return;
+        var leave = document.getElementById("leave-layer");
+        if (leave && !leave.hidden) {
+          closeLeave();
+          return;
+        }
         var pad = document.getElementById("notepad-layer");
         if (pad && !pad.hidden) {
           closeNotepad();
@@ -5748,6 +5858,132 @@
         renderApp();
         persistBriefing().catch(function () {});
       };
+      var LEAVE_GUEST = "assembled-calendar@salesforce.com";
+      function leavePad(n) { return String(n).padStart(2, "0"); }
+      function leaveClock(value) {
+        var parts = String(value || "").split(":");
+        var h = Number(parts[0]);
+        var m = parts[1] || "00";
+        if (!Number.isFinite(h)) return "";
+        var ap = h >= 12 ? "PM" : "AM";
+        return (h % 12 || 12) + ":" + m + " " + ap;
+      }
+      function leaveChecked(name) {
+        var el = document.querySelector('input[name="' + name + '"]:checked');
+        return el ? el.value : "";
+      }
+      function leaveCount() {
+        var start = document.getElementById("leave-start").value;
+        if (!start) return 0;
+        if (leaveChecked("leave-span") !== "many") return 1;
+        var end = document.getElementById("leave-end").value;
+        if (!end) return 0;
+        var a = new Date(start + "T12:00:00");
+        var b = new Date(end + "T12:00:00");
+        var n = Math.round((b - a) / 86400000) + 1;
+        return n > 0 ? n : 0;
+      }
+      function paintLeave() {
+        var many = leaveChecked("leave-span") === "many";
+        var endWrap = document.getElementById("leave-end-wrap");
+        var end = document.getElementById("leave-end");
+        endWrap.hidden = !many;
+        end.required = many;
+        document.getElementById("leave-start-label").textContent = many ? "Start day" : "Day";
+        var n = leaveCount();
+        var from = leaveClock(document.getElementById("leave-from").value);
+        var to = leaveClock(document.getElementById("leave-to").value);
+        var zone = document.getElementById("leave-zone-name").textContent || "";
+        var noun = n === 1 ? "1 event" : (n ? n + " events" : "Pick a day");
+        var overnight = (document.getElementById("leave-to").value || "") <= (document.getElementById("leave-from").value || "");
+        var tail = overnight ? " Ends the next morning." : "";
+        var block = n > 31 ? " 31 days is the limit." : "";
+        document.getElementById("leave-preview").textContent = noun + " · " + (leaveChecked("leave-kind") || "PTO")
+          + " · " + from + "–" + to + " " + zone + " · " + LEAVE_GUEST + tail + block;
+        document.getElementById("leave-save").disabled = !n || n > 31;
+      }
+      function openLeave() {
+        var layer = document.getElementById("leave-layer");
+        var form = document.getElementById("leave-form");
+        if (!layer || !form) return;
+        form.classList.remove("is-done");
+        var status = document.getElementById("leave-status");
+        status.textContent = "";
+        status.className = "leave-status";
+        var zoneId = data.timezone || "America/Los_Angeles";
+        var hours = shiftHours();
+        var hasShift = !!(data.shiftStart && data.shiftEnd && data.timezone);
+        document.getElementById("leave-from").value = leavePad(hours.start[0]) + ":" + leavePad(hours.start[1]);
+        document.getElementById("leave-to").value = leavePad(hours.end[0]) + ":" + leavePad(hours.end[1]);
+        document.getElementById("leave-zone-name").textContent = (tzLabel(zoneId) || zoneId) + (hasShift ? "" : "");
+        var zoneLine = document.getElementById("leave-zone-id");
+        zoneLine.textContent = hasShift
+          ? zoneId + " · from your shift"
+          : zoneId + " · 8:00 AM–5:00 PM until this page has a shift";
+        document.getElementById("leave-time-legend").textContent = "Shift times · " + (tzLabel(zoneId) || zoneId);
+        document.getElementById("leave-hint").textContent = hasShift
+          ? "One event each day. Times start from your shift and stay editable."
+          : "One event each day. This page has no shift, so times start at 8:00 AM–5:00 PM.";
+        var today = partsInZone(new Date(), zoneId);
+        var day = today.y + "-" + leavePad(today.mo) + "-" + leavePad(today.d);
+        if (!document.getElementById("leave-start").value) document.getElementById("leave-start").value = day;
+        paintLeave();
+        layer.hidden = false;
+        layer.classList.add("is-open");
+        layer.setAttribute("aria-hidden", "false");
+      }
+      function closeLeave() {
+        var layer = document.getElementById("leave-layer");
+        if (!layer) return;
+        layer.hidden = true;
+        layer.classList.remove("is-open");
+        layer.setAttribute("aria-hidden", "true");
+      }
+      document.getElementById("leave-btn").onclick = openLeave;
+      document.getElementById("leave-close").onclick = closeLeave;
+      document.getElementById("leave-cancel").onclick = closeLeave;
+      document.getElementById("leave-backdrop").onclick = closeLeave;
+      document.getElementById("leave-form").addEventListener("input", paintLeave);
+      document.getElementById("leave-form").addEventListener("change", paintLeave);
+      document.getElementById("leave-form").addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        var n = leaveCount();
+        if (!n || n > 31) return;
+        var save = document.getElementById("leave-save");
+        var status = document.getElementById("leave-status");
+        var form = document.getElementById("leave-form");
+        save.disabled = true;
+        status.className = "leave-status";
+        status.textContent = "Adding to your calendar…";
+        var many = leaveChecked("leave-span") === "many";
+        fetch(bridgeUrl() + "/calendar/leave", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            kind: leaveChecked("leave-kind") || "PTO",
+            start: document.getElementById("leave-start").value,
+            end: many ? document.getElementById("leave-end").value : document.getElementById("leave-start").value,
+            from: document.getElementById("leave-from").value,
+            to: document.getElementById("leave-to").value,
+            timezone: data.timezone || "America/Los_Angeles"
+          })
+        }).then(function (r) {
+          return r.json().then(function (j) { return { ok: r.ok, j: j }; });
+        }).then(function (res) {
+          if (!res.ok || !res.j || res.j.error || !res.j.ok) {
+            status.className = "leave-status err";
+            status.textContent = (res.j && res.j.error) || "Could not add the events.";
+            save.disabled = false;
+            return;
+          }
+          form.classList.add("is-done");
+          setTimeout(closeLeave, 900);
+        }).catch(function () {
+          status.className = "leave-status err";
+          status.textContent = "Could not add the events.";
+          save.disabled = false;
+        });
+      });
       document.getElementById("notepad-btn").onclick = openNotepad;
       document.getElementById("notepad-close").onclick = closeNotepad;
       document.getElementById("notepad-backdrop").onclick = closeNotepad;

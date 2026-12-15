@@ -15915,6 +15915,83 @@ def start_plan_run(token: str, model: str = "", runner_id: str = "") -> dict:
     return read_plan_state()
 
 
+LEAVE_GUEST = "assembled-calendar@salesforce.com"
+
+
+def _leave_hm(value: str) -> tuple[int, int]:
+    match = re.fullmatch(r"(\d{2}):(\d{2})", str(value or "").strip())
+    if not match:
+        raise ValueError("Shift times must be HH:MM.")
+    hour, minute = int(match.group(1)), int(match.group(2))
+    if hour > 23 or minute > 59:
+        raise ValueError("Shift times must be HH:MM.")
+    return hour, minute
+
+
+def create_leave_events(body: dict) -> dict:
+    """One primary-calendar PTO or Sick event per day. Assembled is the guest."""
+    kind = str(body.get("kind") or "")
+    if kind not in ("PTO", "Sick"):
+        raise ValueError("Type must be PTO or Sick.")
+    tz_name = str(body.get("timezone") or "").strip() or "America/Los_Angeles"
+    try:
+        tz = ZoneInfo(tz_name)
+    except Exception as exc:
+        raise ValueError("Timezone is not valid.") from exc
+    start_day = str(body.get("start") or "").strip()
+    end_day = str(body.get("end") or start_day).strip()
+    try:
+        start_date = datetime.strptime(start_day, "%Y-%m-%d").date()
+        end_date = datetime.strptime(end_day, "%Y-%m-%d").date()
+    except ValueError as exc:
+        raise ValueError("Pick a valid day.") from exc
+    if end_date < start_date:
+        raise ValueError("End day is before the start day.")
+    count = (end_date - start_date).days + 1
+    if count > 31:
+        raise ValueError("31 days is the limit.")
+    start_hm = _leave_hm(body.get("from") or "")
+    end_hm = _leave_hm(body.get("to") or "")
+    overnight = (end_hm[0], end_hm[1]) <= start_hm
+    created: list[str] = []
+    day = start_date
+    while day <= end_date:
+        label = day.isoformat()
+        start_at = datetime(day.year, day.month, day.day, start_hm[0], start_hm[1], tzinfo=tz)
+        end_base = day + timedelta(days=1 if overnight else 0)
+        end_at = datetime(end_base.year, end_base.month, end_base.day, end_hm[0], end_hm[1], tzinfo=tz)
+        try:
+            text = str(
+                mcp_call(
+                    "manage_event",
+                    {
+                        "action": "create",
+                        "calendar_id": "primary",
+                        "summary": kind,
+                        "start_time": start_at.isoformat(timespec="seconds"),
+                        "end_time": end_at.isoformat(timespec="seconds"),
+                        "timezone": tz_name,
+                        "attendees": [LEAVE_GUEST],
+                        "send_updates": "all",
+                        "transparency": "opaque",
+                        "add_google_meet": False,
+                        "description": "Scheduled from HeadStart.",
+                    },
+                )
+                or ""
+            )
+        except Exception as exc:
+            done = ", ".join(created) if created else "none"
+            raise RuntimeError(f"Stopped on {label}. Already added: {done}. {exc}") from exc
+        if "Successfully created" not in text:
+            done = ", ".join(created) if created else "none"
+            detail = text or "Calendar did not add the event."
+            raise RuntimeError(f"Stopped on {label}. Already added: {done}. {detail}")
+        created.append(label)
+        day += timedelta(days=1)
+    return {"ok": True, "created": len(created), "days": created, "guest": LEAVE_GUEST}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         return
@@ -16536,6 +16613,20 @@ class Handler(BaseHTTPRequestHandler):
                     "mode": "gateway",
                 },
             )
+            return
+        if path == "/calendar/leave":
+            try:
+                self._json(200, create_leave_events(body))
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+            except Exception as exc:
+                msg = str(exc)
+                if isinstance(exc, urllib.error.HTTPError):
+                    try:
+                        msg = exc.read().decode()[:400]
+                    except Exception:
+                        msg = str(exc)
+                self._json(502, {"error": msg or "could not schedule leave"})
             return
         if path not in ("/calendar/update", "/calendar/rsvp", "/calendar/delete"):
             self._json(404, {"error": "not found"})
