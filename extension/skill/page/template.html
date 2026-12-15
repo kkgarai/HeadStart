@@ -2099,7 +2099,7 @@
     <div id="leave-layer" class="remind-layer" hidden aria-hidden="true">
       <div class="remind-backdrop" id="leave-backdrop"></div>
       <form class="remind-dialog leave-dialog" id="leave-form" role="dialog" aria-modal="true" aria-labelledby="leave-title">
-        <div class="done-only"><strong>Done</strong><p class="hint">Invitation sent to assembled-calendar@salesforce.com.</p></div>
+        <div class="done-only"><strong>Done</strong><p class="hint">You are the organizer. Assembled is invited.</p></div>
         <button type="button" class="offline-x" id="leave-close" aria-label="Close">×</button>
         <h2 id="leave-title">Schedule Leave</h2>
         <p class="remind-when" id="leave-hint">One event each day. Times start from your shift and stay editable.</p>
@@ -5569,7 +5569,7 @@
           }) || items.some(isUrgentSlack));
           var shown = displayTitle(sec.title);
           var html = panel(shown, count, inner, {
-            open: keepOpen(wasOpen, shown, sec.tone === "now" || sec.open === true || slackNow || allDone || /needs a touch|follow-up due|follow up due|quick win|^mail\b|^email\b|^gmail\b|before you log off|tomorrow|woc remainder/i.test(sec.title || "")),
+            open: keepOpen(wasOpen, shown, !(slackSectionTitle(sec.title) || mailSectionTitle(sec.title)) && (sec.tone === "now" || sec.open === true || slackNow || allDone || /needs a touch|follow-up due|follow up due|quick win|before you log off|tomorrow|woc remainder/i.test(sec.title || ""))),
             now: needHot,
             done: allDone,
             needOk: needZero,
@@ -5898,8 +5898,9 @@
         var overnight = (document.getElementById("leave-to").value || "") <= (document.getElementById("leave-from").value || "");
         var tail = overnight ? " Ends the next morning." : "";
         var block = n > 31 ? " 31 days is the limit." : "";
+        var who = (data.email && String(data.email).indexOf("@") > 0) ? data.email : "you";
         document.getElementById("leave-preview").textContent = noun + " · " + (leaveChecked("leave-kind") || "PTO")
-          + " · " + from + "–" + to + " " + zone + " · " + LEAVE_GUEST + tail + block;
+          + " · " + from + "–" + to + " " + zone + " · " + who + " organizes · " + LEAVE_GUEST + tail + block;
         document.getElementById("leave-save").disabled = !n || n > 31;
       }
       function openLeave() {

@@ -15953,6 +15953,12 @@ def create_leave_events(body: dict) -> dict:
     start_hm = _leave_hm(body.get("from") or "")
     end_hm = _leave_hm(body.get("to") or "")
     overnight = (end_hm[0], end_hm[1]) <= start_hm
+    organizer = google_workspace_email()
+    if "@" not in organizer:
+        organizer = str(load_identity_cache().get("email") or "").strip()
+    if organizer.lower() == LEAVE_GUEST.lower():
+        organizer = ""
+    attendees = [organizer, LEAVE_GUEST] if organizer else [LEAVE_GUEST]
     created: list[str] = []
     day = start_date
     while day <= end_date:
@@ -15971,7 +15977,7 @@ def create_leave_events(body: dict) -> dict:
                         "start_time": start_at.isoformat(timespec="seconds"),
                         "end_time": end_at.isoformat(timespec="seconds"),
                         "timezone": tz_name,
-                        "attendees": [LEAVE_GUEST],
+                        "attendees": attendees,
                         "send_updates": "all",
                         "transparency": "opaque",
                         "add_google_meet": False,
@@ -15989,7 +15995,13 @@ def create_leave_events(body: dict) -> dict:
             raise RuntimeError(f"Stopped on {label}. Already added: {done}. {detail}")
         created.append(label)
         day += timedelta(days=1)
-    return {"ok": True, "created": len(created), "days": created, "guest": LEAVE_GUEST}
+    return {
+        "ok": True,
+        "created": len(created),
+        "days": created,
+        "guest": LEAVE_GUEST,
+        "organizer": organizer,
+    }
 
 
 class Handler(BaseHTTPRequestHandler):
