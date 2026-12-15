@@ -15976,12 +15976,12 @@ def create_leave_events(body: dict) -> dict:
         organizer = str(load_identity_cache().get("email") or "").strip()
     if organizer.lower() == LEAVE_GUEST.lower():
         organizer = ""
-    attendees: list[dict] = []
+    # Email strings only. Attendee objects reach Calendar without an email
+    # and the insert fails with "Missing attendee email."
+    attendees: list[str] = []
     if organizer:
-        attendees.append(
-            {"email": organizer, "optional": False, "responseStatus": "accepted"}
-        )
-    attendees.append({"email": LEAVE_GUEST, "optional": False})
+        attendees.append(organizer)
+    attendees.append(LEAVE_GUEST)
     created: list[str] = []
     day = start_date
     while day <= end_date:
