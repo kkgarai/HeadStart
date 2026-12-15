@@ -2099,7 +2099,7 @@
     <div id="leave-layer" class="remind-layer" hidden aria-hidden="true">
       <div class="remind-backdrop" id="leave-backdrop"></div>
       <form class="remind-dialog leave-dialog" id="leave-form" role="dialog" aria-modal="true" aria-labelledby="leave-title">
-        <div class="done-only"><strong>Done</strong><p class="hint">You are the organizer. Assembled is invited.</p></div>
+        <div class="done-only"><strong>Done</strong><p class="hint">You are the organizer and accepted. Assembled is invited.</p></div>
         <button type="button" class="offline-x" id="leave-close" aria-label="Close">×</button>
         <h2 id="leave-title">Schedule Leave</h2>
         <p class="remind-when" id="leave-hint">One event each day. Times start from your shift and stay editable.</p>
@@ -5900,7 +5900,7 @@
         var block = n > 31 ? " 31 days is the limit." : "";
         var who = (data.email && String(data.email).indexOf("@") > 0) ? data.email : "you";
         document.getElementById("leave-preview").textContent = noun + " · " + (leaveChecked("leave-kind") || "PTO")
-          + " · " + from + "–" + to + " " + zone + " · " + who + " organizes · " + LEAVE_GUEST + tail + block;
+          + " · " + from + "–" + to + " " + zone + " · " + who + " organizes, accepted · " + LEAVE_GUEST + tail + block;
         document.getElementById("leave-save").disabled = !n || n > 31;
       }
       function openLeave() {

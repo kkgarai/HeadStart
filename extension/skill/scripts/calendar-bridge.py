@@ -6,6 +6,7 @@ is taken) so Update calendar / RSVP / Refresh calendar are same-origin.
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import pathlib
@@ -15918,6 +15919,23 @@ def start_plan_run(token: str, model: str = "", runner_id: str = "") -> dict:
 LEAVE_GUEST = "assembled-calendar@salesforce.com"
 
 
+def _leave_event_id(text: str) -> str:
+    raw = str(text or "")
+    match = re.search(r"\b(?:event[ _]?id|id)\s*[:=]\s*([A-Za-z0-9_]{6,})", raw, re.I)
+    if match:
+        return match.group(1)
+    match = re.search(r"eid=([A-Za-z0-9_-]+)", raw)
+    if not match:
+        return ""
+    token = match.group(1)
+    padded = token + "=" * (-len(token) % 4)
+    try:
+        decoded = base64.urlsafe_b64decode(padded).decode()
+    except Exception:
+        return ""
+    return decoded.split()[0]
+
+
 def _leave_hm(value: str) -> tuple[int, int]:
     match = re.fullmatch(r"(\d{2}):(\d{2})", str(value or "").strip())
     if not match:
@@ -15958,7 +15976,12 @@ def create_leave_events(body: dict) -> dict:
         organizer = str(load_identity_cache().get("email") or "").strip()
     if organizer.lower() == LEAVE_GUEST.lower():
         organizer = ""
-    attendees = [organizer, LEAVE_GUEST] if organizer else [LEAVE_GUEST]
+    attendees: list[dict] = []
+    if organizer:
+        attendees.append(
+            {"email": organizer, "optional": False, "responseStatus": "accepted"}
+        )
+    attendees.append({"email": LEAVE_GUEST, "optional": False})
     created: list[str] = []
     day = start_date
     while day <= end_date:
@@ -15993,6 +16016,33 @@ def create_leave_events(body: dict) -> dict:
             done = ", ".join(created) if created else "none"
             detail = text or "Calendar did not add the event."
             raise RuntimeError(f"Stopped on {label}. Already added: {done}. {detail}")
+        event_id = _leave_event_id(text)
+        if organizer and event_id:
+            try:
+                rsvp = str(
+                    mcp_call(
+                        "manage_event",
+                        {
+                            "action": "rsvp",
+                            "event_id": event_id,
+                            "calendar_id": "primary",
+                            "response": "accepted",
+                            "send_updates": "none",
+                        },
+                    )
+                    or ""
+                )
+            except Exception as exc:
+                done = ", ".join(created) if created else "none"
+                raise RuntimeError(
+                    f"Added {label}, but did not accept it. Already added: {done}. {exc}"
+                ) from exc
+            low = rsvp.lower()
+            if rsvp and "error" in low and "accepted" not in low and "organizer" not in low:
+                done = ", ".join(created) if created else "none"
+                raise RuntimeError(
+                    f"Added {label}, but did not accept it. Already added: {done}. {rsvp}"
+                )
         created.append(label)
         day += timedelta(days=1)
     return {
