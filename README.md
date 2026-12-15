@@ -1,6 +1,6 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **1.16.1**.
+Chrome extension for an engineer’s shift. Version **1.16.2**.
 
 It brings cases, GUS, Slack, mail, and the calendar onto one page for the shift. You run it at the start, mid-day, and before you log off.
 
@@ -11,7 +11,7 @@ Git and Python 3 must already be on this computer. This repository does not inst
 Click **Code**, clone this repository, then run `setup-headstart.py`.
 
 ```bash
-git clone -bdev https://github.com/kkgarai/HeadStart.git
+git clone -b main https://github.com/kkgarai/HeadStart.git
 cd HeadStart
 python3 setup-headstart.py
 ```

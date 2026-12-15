@@ -21,7 +21,7 @@ else
     echo "Git is required."
     status=1
   else
-    branch="dev"
+    branch="main"
     repo="https://github.com/kkgarai/HeadStart.git"
     dest="$HOME/HeadStart"
     if [ ! -d "$dest/.git" ]; then

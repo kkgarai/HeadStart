@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """HeadStart setup demo.
 
-Detects this computer, asks which installed browser to use, clones this
-branch when this file is not already inside a checkout, then fast-forwards
-that same branch on later runs. It registers the native host and opens that
+Detects this computer, asks which installed browser to use, clones main
+when this file is not already inside a checkout, then fast-forwards
+main on later runs. It registers the native host and opens that
 browser's extensions page.
 
 Chrome still needs one click: Developer mode, then Load unpacked, on the
@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 REPO = "https://github.com/kkgarai/HeadStart.git"
-BRANCH = "dev"
+BRANCH = "main"
 
 
 def home() -> Path:
@@ -103,6 +103,8 @@ def update_checkout(dest: Path) -> None:
     track_branch(dest, branch)
     if run(["git", "-C", str(dest), "fetch", "origin", branch]).returncode != 0:
         raise SystemExit("Could not fetch.")
+    if run(["git", "-C", str(dest), "checkout", "-B", branch, f"origin/{branch}"]).returncode != 0:
+        raise SystemExit("Could not switch to " + branch + ".")
     if run(["git", "-C", str(dest), "pull", "--ff-only", "origin", branch]).returncode != 0:
         raise SystemExit("Could not fast-forward " + branch + ".")
 

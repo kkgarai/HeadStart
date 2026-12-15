@@ -15,7 +15,7 @@ if errorlevel 1 (
   set "status=1"
   goto finish
 )
-set "branch=dev"
+set "branch=main"
 set "repo=https://github.com/kkgarai/HeadStart.git"
 set "dest=%USERPROFILE%\HeadStart"
 if not exist "%dest%\.git" (
