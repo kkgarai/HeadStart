@@ -16017,32 +16017,44 @@ def create_leave_events(body: dict) -> dict:
             detail = text or "Calendar did not add the event."
             raise RuntimeError(f"Stopped on {label}. Already added: {done}. {detail}")
         event_id = _leave_event_id(text)
-        if organizer and event_id:
-            try:
-                rsvp = str(
-                    mcp_call(
-                        "manage_event",
-                        {
-                            "action": "rsvp",
-                            "event_id": event_id,
-                            "calendar_id": "primary",
-                            "response": "accepted",
-                            "send_updates": "none",
-                        },
-                    )
-                    or ""
+        if not event_id:
+            done = ", ".join(created) if created else "none"
+            raise RuntimeError(
+                f"Added {label}, but did not accept it. Already added: {done}."
+            )
+        # RSVP is rejected for the organizer. An update can set accepted.
+        # Create still uses email strings; attendee objects fail on insert.
+        accepted_guests: list[dict] = []
+        if organizer:
+            accepted_guests.append(
+                {"email": organizer, "optional": False, "responseStatus": "accepted"}
+            )
+        accepted_guests.append({"email": LEAVE_GUEST, "optional": False})
+        try:
+            updated = str(
+                mcp_call(
+                    "manage_event",
+                    {
+                        "action": "update",
+                        "event_id": event_id,
+                        "calendar_id": "primary",
+                        "attendees": accepted_guests,
+                        "send_updates": "none",
+                    },
                 )
-            except Exception as exc:
-                done = ", ".join(created) if created else "none"
-                raise RuntimeError(
-                    f"Added {label}, but did not accept it. Already added: {done}. {exc}"
-                ) from exc
-            low = rsvp.lower()
-            if rsvp and "error" in low and "accepted" not in low and "organizer" not in low:
-                done = ", ".join(created) if created else "none"
-                raise RuntimeError(
-                    f"Added {label}, but did not accept it. Already added: {done}. {rsvp}"
-                )
+                or ""
+            )
+        except Exception as exc:
+            done = ", ".join(created) if created else "none"
+            raise RuntimeError(
+                f"Added {label}, but did not accept it. Already added: {done}. {exc}"
+            ) from exc
+        if "Successfully modified" not in updated:
+            done = ", ".join(created) if created else "none"
+            detail = updated or "Calendar did not mark you accepted."
+            raise RuntimeError(
+                f"Added {label}, but did not accept it. Already added: {done}. {detail}"
+            )
         created.append(label)
         day += timedelta(days=1)
     return {
