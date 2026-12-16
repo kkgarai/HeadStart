@@ -12339,7 +12339,9 @@ def gateway_token_from_devbar() -> str:
 
 
 def resolve_gateway_token(override: str = "") -> str:
-    pasted = (override or "").strip()
+    pasted = (override or "").strip().strip('"').strip("'")
+    if pasted.lower().startswith("bearer "):
+        pasted = pasted[7:].strip()
     if pasted:
         return pasted
     return gateway_token_from_devbar()
@@ -12382,9 +12384,21 @@ def gateway_headers(token: str, openai: bool = False) -> dict:
     return headers
 
 
+# Express LLM Gateway. DevBar writes this as ANTHROPIC_BASE_URL. A pasted token
+# with no DevBar still has to hit this host — api.anthropic.com returns 401.
+EXPRESS_GATEWAY_BASE = "https://eng-ai-model-gateway.sfproxy.devx-preprod.aws-esvc1-useast2.aws.sfdc.cl"
+
+
 def gateway_base() -> str:
-    base = (claude_settings_env().get("ANTHROPIC_BASE_URL") or "https://api.anthropic.com").rstrip("/")
-    return base
+    """DevBar / Claude settings win. A missing or Anthropic default uses Express.
+
+    A pasted Express token sent to api.anthropic.com is HTTP 401.
+    """
+    configured = (claude_settings_env().get("ANTHROPIC_BASE_URL") or "").strip().rstrip("/")
+    host = (urllib.parse.urlparse(configured).hostname or "").lower()
+    if configured and host != "api.anthropic.com":
+        return configured
+    return EXPRESS_GATEWAY_BASE
 
 
 def sanitize_model(raw: str) -> str:
@@ -12654,6 +12668,10 @@ def _gateway_model_rows(token: str) -> list:
             with urllib.request.urlopen(req, timeout=30, context=ssl_ctx()) as resp:
                 payload = json.loads(resp.read().decode())
         except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403):
+                raise RuntimeError(
+                    "Express gateway rejected the token (HTTP %s). Paste a fresh token." % exc.code
+                ) from None
             raise RuntimeError(f"gateway HTTP {exc.code}") from None
         if isinstance(payload, list):
             chunk, more, nxt = payload, False, ""

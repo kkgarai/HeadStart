@@ -1,6 +1,6 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **1.18.0**.
+Chrome extension for an engineer’s shift. Version **1.19.0**.
 
 It brings cases, GUS, Slack, mail, and the calendar onto one page for the shift. You run it at the start, mid-day, and before you log off.
 
@@ -28,7 +28,7 @@ The helper serves the planner page on this machine. It does not keep running aft
 
 Open HeadStart.
 
-1. For the Express token, click **Use DevBar**, or let it fill in if it is already on this computer.
+1. For the Express token, click **Use DevBar**, or paste it once. DevBar is not required.
 2. Pick the model and the runner.
 3. Sign in to OrgCS, GUS, Slack, Gmail, and Calendar only if AI Suite has not already done that.
 4. Click **Run Planner**.
