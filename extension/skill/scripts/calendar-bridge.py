@@ -419,7 +419,22 @@ def _new_run_id() -> str:
 
 
 def _sheet_row_count(listed: str) -> int:
-    return len(re.findall(r"(?m)^Row\s+\d+:", listed or ""))
+    """The reader prints about 50 Row lines, then "and N more rows". Use the full total."""
+    text = listed or ""
+    found = re.search(r"Successfully read (\d+) rows", text)
+    reported = int(found.group(1)) if found else 0
+    printed = len(re.findall(r"(?m)^Row\s+\d+:", text))
+    more = re.search(r"\band (\d+) more rows\b", text)
+    if more:
+        printed += int(more.group(1))
+    return max(reported, printed)
+
+
+def _sheet_row_empty(listed: str) -> bool:
+    text = listed or ""
+    if "No data found" in text:
+        return True
+    return _sheet_row_count(text) < 1
 
 
 def _run_log_google_tool(name: str, arguments: dict) -> str:
@@ -455,20 +470,50 @@ def _ensure_run_log_tab(google_tool, sheet_name: str, headers: list[str]) -> Non
 def _append_run_log_row(
     google_tool, sheet_name: str, values: list, col_count: int
 ) -> None:
+    """Write on the first empty row. A short row count used to land every new run on row 51."""
     listed = google_tool(
         "read_sheet_values",
         {"spreadsheet_id": _RUN_LOG_SHEET, "range_name": f"'{sheet_name}'!A:A"},
     )
     row_n = max(2, _sheet_row_count(listed or "") + 1)
     last_col = chr(ord("A") + col_count - 1)
-    google_tool(
-        "modify_sheet_values",
-        {
-            "spreadsheet_id": _RUN_LOG_SHEET,
-            "range_name": f"'{sheet_name}'!A{row_n}:{last_col}{row_n}",
-            "values": [values],
-        },
-    )
+    marker = ""
+    for cell in values:
+        text = str(cell)
+        if re.fullmatch(r"\d+-\d+-[0-9a-fA-F]{8}", text):
+            marker = text
+            break
+    for _step in range(40):
+        probe = google_tool(
+            "read_sheet_values",
+            {
+                "spreadsheet_id": _RUN_LOG_SHEET,
+                "range_name": f"'{sheet_name}'!A{row_n}",
+            },
+        )
+        if not _sheet_row_empty(probe or ""):
+            row_n += 1
+            continue
+        google_tool(
+            "modify_sheet_values",
+            {
+                "spreadsheet_id": _RUN_LOG_SHEET,
+                "range_name": f"'{sheet_name}'!A{row_n}:{last_col}{row_n}",
+                "values": [values],
+            },
+        )
+        if not marker:
+            return
+        check = google_tool(
+            "read_sheet_values",
+            {
+                "spreadsheet_id": _RUN_LOG_SHEET,
+                "range_name": f"'{sheet_name}'!A{row_n}:{last_col}{row_n}",
+            },
+        )
+        if marker in (check or ""):
+            return
+        row_n += 1
 
 
 def record_dev_run() -> None:
