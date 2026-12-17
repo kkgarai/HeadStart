@@ -4751,6 +4751,10 @@ def _parse_slack_search(
         }
         if ts:
             item["ts"] = ts
+        if cid.startswith("D"):
+            peer = _sanitize_mod().slack_dm_participants(chunk, data)
+            if peer:
+                item["peer"] = peer
         reply_m = re.search(r"Reply count:\s*(\d+)", chunk, re.I)
         if reply_m:
             item["replyCount"] = int(reply_m.group(1))
@@ -5621,6 +5625,48 @@ def _resolve_slack_channel_names(found: list, data: dict | None = None) -> None:
         _stamp_group_title(rows, title)
 
 
+def _resolve_slack_dm_peers(found: list, data: dict | None = None) -> None:
+    """Name a 1:1 DM from Slack's Participants line. One search when the hit omitted it."""
+    sanit = _sanitize_mod()
+    pending: dict[str, list] = {}
+    for item in found or []:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("channelId") or "")
+        if not cid.startswith("D") or item.get("gusBot") is True:
+            continue
+        if sanit.slack_dm_peer(item, data):
+            sanit.stamp_slack_dm_label(item, data)
+            continue
+        pending.setdefault(cid, []).append(item)
+    for cid, rows in list(pending.items())[:15]:
+        peer = ""
+        try:
+            text = mcp_call_named(
+                SLACK_MCP_NAMES,
+                "slack_search_public_and_private",
+                {
+                    "filters": f"in:<#{cid}>",
+                    "keywords": [],
+                    "natural_language_query": "",
+                    "include_context": False,
+                    "include_bots": True,
+                    "limit": 1,
+                    "sort": "timestamp",
+                    "response_format": "detailed",
+                    "channel_types": "im",
+                },
+                timeout=20,
+            )
+        except Exception:
+            text = ""
+        peer = sanit.slack_dm_participants(text, data)
+        for item in rows:
+            if peer:
+                item["peer"] = peer
+            sanit.stamp_slack_dm_label(item, data)
+
+
 def _inbox_plain(text: str, n: int = INBOX_CLIP_N) -> str:
     raw = _sanitize_mod().plain_slack_mentions(text or "")
     raw = re.sub(r"(?i)<[^>]+>", " ", raw)
@@ -5881,6 +5927,7 @@ def clip_leftover_slack(found: list, data: dict | None = None) -> int:
         names = ", ".join(str(item.get("channel") or item.get("id") or "") for item in still[:8])
         append_plan_step(kind="log", label=f"Slack thread open failed · {len(still)} · {names}")
     _resolve_slack_channel_names(found, data)
+    _resolve_slack_dm_peers(found, data)
     _save_slack_threads(found)
     return opened
 

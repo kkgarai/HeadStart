@@ -571,7 +571,7 @@ def normalize_inbox_buckets(data: dict) -> None:
 
 
 _SLACK_BOT_WHO = re.compile(
-    r"\bbot\b|app$|notifications|storm|psbot|career connect",
+    r"slackbot|\bbot\b|app$|notifications|storm|psbot|career connect",
     re.I,
 )
 _SLACK_PERSON_EMAIL = re.compile(
@@ -598,6 +598,55 @@ def _is_self_person(who: object, data: dict | None) -> bool:
         and w_parts[0] == m_parts[0]
         and w_parts[-1] == m_parts[-1]
     )
+
+
+def _slack_blob(text: object) -> str:
+    """Slack clips are often one JSON line with escaped newlines."""
+    raw = str(text or "")
+    return raw.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", " ")
+
+
+_SLACK_MESSAGE_FROM = re.compile(
+    r"===\s*Message from\s+(.+?)\s+\([A-Z0-9]+\)\s+at\s+"
+)
+_SLACK_FROM_LINE = re.compile(
+    r"(?m)^(?:---\s*Reply\s+\d+\s+of\s+\d+\s*---\s*\n)?From:\s*(.+)$"
+)
+
+
+def speakers_in_slack_text(text: object) -> list[str]:
+    """People who wrote in a DM or thread clip. Order is the clip's order."""
+    body = _slack_blob(text)
+    found: list[str] = []
+    for match in _SLACK_MESSAGE_FROM.finditer(body):
+        found.append(match.group(1))
+    if found:
+        return found
+    for match in _SLACK_FROM_LINE.finditer(body):
+        found.append(match.group(1))
+    return found
+
+
+_SLACK_PARTICIPANTS = re.compile(r"Participants:\s*(.+)")
+
+
+def slack_dm_participants(text: object, data: dict | None) -> str:
+    """Other people Slack lists on a DM. Not the message text."""
+    match = _SLACK_PARTICIPANTS.search(_slack_blob(text))
+    if not match:
+        return ""
+    people: list[str] = []
+    seen: set[str] = set()
+    for piece in match.group(1).split(","):
+        name = slack_person_name(piece)
+        if not name or _is_self_person(name, data) or _SLACK_BOT_WHO.search(name):
+            continue
+        key = name.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        people.append(name)
+    return ", ".join(people[:3])
 
 
 def people_in_slack_text(text: object) -> list[str]:
@@ -659,6 +708,8 @@ def slack_copy_is_placeholder(text: object) -> bool:
 def slack_person_name(name: object) -> str:
     n = _norm_person(name)
     n = re.sub(r"\s*\(ID:.*$", "", n).strip()
+    n = re.sub(r"\s*<[^>]+>", "", n).strip()
+    n = re.sub(r"\s*\([A-Z0-9]+\)\s*$", "", n).strip()
     n = re.sub(r"^(direct message with|dm with|im with)\s+", "", n, flags=re.I)
     if not n or _SLACK_NOT_A_PERSON.fullmatch(n):
         return ""
@@ -668,6 +719,7 @@ def slack_person_name(name: object) -> str:
 def slack_dm_peer(item: dict, data: dict | None) -> str:
     """Other human in a DM. Never this engineer, and never the previous title."""
     people: list[str] = []
+    bots: list[str] = []
     seen: set[str] = set()
 
     def add(name: object) -> None:
@@ -675,24 +727,43 @@ def slack_dm_peer(item: dict, data: dict | None) -> str:
         parts = [p.strip() for p in raw.split(",")] if "," in raw else [raw]
         for part in parts:
             n = slack_person_name(part)
-            if not n or _is_self_person(n, data) or _SLACK_BOT_WHO.search(n):
+            if not n or _is_self_person(n, data):
                 continue
             key = n.lower()
             if key in seen:
                 continue
             seen.add(key)
+            if _SLACK_BOT_WHO.search(n):
+                bots.append(n)
+                continue
             people.append(n)
 
-    for name in people_in_slack_text(item.get("openedClip") or ""):
+    named = slack_dm_participants(item.get("openedClip") or "", data)
+    if named:
+        return named
+    add(item.get("peer"))
+    if people:
+        return ", ".join(people[:3])
+    blob = _slack_blob(item.get("openedClip") or "")
+    for name in speakers_in_slack_text(blob):
+        add(name)
+    if people:
+        return ", ".join(people[:3])
+    for name in people_in_slack_text(blob):
         add(name)
     add(item.get("from"))
-    blob = " ".join(str(item.get(k) or "") for k in ("detail", "label", "snippet"))
+    add(item.get("lastHuman"))
+    if people:
+        return ", ".join(people[:3])
+    note = " ".join(str(item.get(k) or "") for k in ("detail", "label", "snippet"))
     mgr = _norm_person((data or {}).get("manager"))
     if mgr:
         first = mgr.split()[0]
-        if first and re.search(rf"\b{re.escape(first)}\b", blob):
+        if first and re.search(rf"\b{re.escape(first)}\b", note):
             add(mgr)
-    return ", ".join(people[:3])
+    if people:
+        return ", ".join(people[:3])
+    return bots[0] if bots else ""
 
 
 _SLACK_HASH_CHANNEL = re.compile(r"#([A-Za-z][A-Za-z0-9._-]{1,80})")
