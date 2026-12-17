@@ -375,6 +375,8 @@ def persist_identity(data: dict) -> None:
         "manager": str(data.get("manager") or "").strip(),
         "email": email if "@" in email else "",
         "orgcsUsername": username,
+        "slackUserId": _slack_uid(data.get("slackUserId"))
+        or _slack_uid(load_identity_cache().get("slackUserId")),
     }
     if not blob["name"] and not blob["email"]:
         return
@@ -5180,18 +5182,82 @@ def inbox_newer_than_hours(tzname: str = "") -> int:
     return max(1, int((span + 3599) // 3600))
 
 
+def _slack_uid(value: object) -> str:
+    uid = str(value or "").strip()
+    if re.fullmatch(r"U[A-Z0-9]{8,}", uid):
+        return uid
+    return ""
+
+
+_SLACK_SELF = {"id": "", "tried": False}
+
+
+def remember_slack_user_id(uid: str) -> None:
+    uid = _slack_uid(uid)
+    if not uid:
+        return
+    blob = load_identity_cache()
+    if _slack_uid(blob.get("slackUserId")) == uid:
+        return
+    blob["slackUserId"] = uid
+    try:
+        IDENTITY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        IDENTITY_FILE.write_text(json.dumps(blob) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def slack_user_id(data: dict | None) -> str:
+    """Signed-in Slack user for this run. Never a hardcoded id."""
+    if _SLACK_SELF["tried"]:
+        uid = _SLACK_SELF["id"]
+        if uid and isinstance(data, dict):
+            data["slackUserId"] = uid
+        return uid
+    _SLACK_SELF["tried"] = True
+    live = ""
+    try:
+        text = mcp_call_named(
+            SLACK_MCP_NAMES,
+            "slack_read_user_profile",
+            {"response_format": "detailed"},
+            timeout=20,
+        )
+    except Exception:
+        text = ""
+    raw = str(text or "")
+    match = re.search(r"User ID:\s*(U[A-Z0-9]{8,})", raw)
+    if not match:
+        match = re.search(r'"id"\s*:\s*"(U[A-Z0-9]{8,})"', raw)
+    if match:
+        live = match.group(1)
+    if not live and isinstance(data, dict):
+        live = _slack_uid(data.get("slackUserId"))
+    if not live:
+        live = _slack_uid(load_identity_cache().get("slackUserId"))
+    _SLACK_SELF["id"] = live
+    if live:
+        if isinstance(data, dict):
+            data["slackUserId"] = live
+        remember_slack_user_id(live)
+    return live
+
+
 def fill_slack_leftovers(data: dict) -> None:
     append_plan_step(kind="log", label="Opening leftover Slack DMs and mention threads")
     apply_identity_cache(data)
     tzname = str(data.get("timezone") or "")
     after = inbox_search_after(tzname)
     cutoff_epoch = inbox_cutoff(tzname).timestamp()
-    me = str(data.get("slackUserId") or "U03PRB7ADAL").strip() or "U03PRB7ADAL"
-    unread_queries = (
-        _slack_search_args(f"is:dm after:{after}", unread=True),
-        _slack_search_args(f"<@{me}> after:{after}", unread=True, mentions=True),
-        _slack_search_args(f"is:thread <@{me}> after:{after}", unread=True, mentions=True),
-    )
+    me = slack_user_id(data)
+    unread_queries = [_slack_search_args(f"is:dm after:{after}", unread=True)]
+    if me:
+        unread_queries.extend(
+            (
+                _slack_search_args(f"<@{me}> after:{after}", unread=True, mentions=True),
+                _slack_search_args(f"is:thread <@{me}> after:{after}", unread=True, mentions=True),
+            )
+        )
     def gus_notice_query(name: str) -> dict:
         """GUS Bot (Work Notifier) and GUS Chatter both post in a DM."""
         args = _slack_search_args(f"after:{after}")
@@ -5225,26 +5291,26 @@ def fill_slack_leftovers(data: dict) -> None:
     psbot["query"] = f"after:{after}"
     psbot["filters"] = f"from:<@U01SMM74NHM> after:{after}"
     psbot["_keep_bots"] = True
-    authored = _slack_search_args(f"from:<@{me}> after:{after}", mentions=True)
-    authored["_authored_threads"] = True
-    # A mention can be older than the inbox window when someone replied inside it.
-    backfill_day = inbox_cutoff(tzname).date() - timedelta(days=7)
-    mention_backfill = _slack_search_args(
-        f"is:thread <@{me}> after:{backfill_day.strftime('%Y-%m-%d')}",
-        mentions=True,
-    )
-    mention_backfill["_mention_backfill"] = True
-    all_queries = (
-        _slack_search_args(f"is:dm after:{after}"),
-        _slack_search_args(f"<@{me}> after:{after}", mentions=True),
-        _slack_search_args(f"is:thread <@{me}> after:{after}", mentions=True),
-        mention_backfill,
-        *gus_queries,
-        gus_work,
-        case_sla,
-        psbot,
-        authored,
-    )
+    all_queries = [_slack_search_args(f"is:dm after:{after}")]
+    if me:
+        authored = _slack_search_args(f"from:<@{me}> after:{after}", mentions=True)
+        authored["_authored_threads"] = True
+        # A mention can be older than the inbox window when someone replied inside it.
+        backfill_day = inbox_cutoff(tzname).date() - timedelta(days=7)
+        mention_backfill = _slack_search_args(
+            f"is:thread <@{me}> after:{backfill_day.strftime('%Y-%m-%d')}",
+            mentions=True,
+        )
+        mention_backfill["_mention_backfill"] = True
+        all_queries.extend(
+            (
+                _slack_search_args(f"<@{me}> after:{after}", mentions=True),
+                _slack_search_args(f"is:thread <@{me}> after:{after}", mentions=True),
+                mention_backfill,
+                authored,
+            )
+        )
+    all_queries.extend((*gus_queries, gus_work, case_sla, psbot))
     found: list[dict] = []
     seen: dict[str, dict] = {}
     sanit = _sanitize_mod()
@@ -5503,7 +5569,7 @@ def _resolve_slack_channel_names(found: list, data: dict | None = None) -> None:
             item.pop("groupTitle", None)
             continue
         need.setdefault(cid, []).append(item)
-    me = str((data or {}).get("slackUserId") or "U03PRB7ADAL").strip()
+    me = slack_user_id(data)
     for cid, rows in need.items():
         blob = "\n".join(str(item.get("openedClip") or "") for item in rows)
         try:
@@ -7839,7 +7905,7 @@ def _is_self_only_noise(row: dict, data: dict | None) -> bool:
     if row.get("mentioned") is True:
         return False
     clip = str(row.get("openedClip") or row.get("snippet") or "")
-    me = str((data or {}).get("slackUserId") or "U03PRB7ADAL")
+    me = slack_user_id(data)
     name = str((data or {}).get("name") or "")
     if _clip_mentions_me(clip, me, name):
         return False
@@ -7868,7 +7934,7 @@ def reinstate_slack_mention_awareness(payload: dict | None = None) -> dict:
         if isinstance(loaded, dict) and (loaded.get("slackCandidates") or loaded.get("name")):
             data = loaded
             break
-    me = str(data.get("slackUserId") or "U03PRB7ADAL")
+    me = slack_user_id(data)
     name = str(data.get("name") or "")
     kept = _slack_payload_items(payload)
     seen: set[str] = set()

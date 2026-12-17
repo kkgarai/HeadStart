@@ -245,7 +245,7 @@ _SLACK_BANG_RE = re.compile(r"<!(here|channel|everyone)(?:\|[^>]*)?>", re.I)
 
 
 def plain_slack_mentions(text: object) -> str:
-    """<@U03PRB7ADAL|Kiran Kumar Garai> is the person's name."""
+    """<@U…|Name> is the person's name."""
     raw = str(text or "")
     if "<" not in raw:
         return raw
