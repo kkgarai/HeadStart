@@ -17175,7 +17175,9 @@ def windows_python_exe() -> pathlib.Path | None:
         if sibling.is_file():
             current = sibling
     if current.is_file() and not _windows_store_stub(current):
-        found.append(current)
+        _WINDOWS_PYTHON = current
+        _WINDOWS_PYTHON_LOOKED = True
+        return current
     try:
         import winreg
 
@@ -17560,6 +17562,23 @@ def _bridge_log_path() -> pathlib.Path:
     return SKILL_ROOT / "out" / ".bridge.log"
 
 
+def _startup_log(text: str) -> None:
+    try:
+        path = _bridge_log_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(str(text).rstrip() + "\n")
+    except Exception:
+        pass
+
+
+def _write_autostart_quiet() -> None:
+    try:
+        write_autostart_files()
+    except Exception as exc:
+        _startup_log("autostart failed: %s" % exc)
+
+
 def _bridge_log_line() -> str:
     try:
         lines = _bridge_log_path().read_text(encoding="utf-8", errors="replace").splitlines()
@@ -17597,26 +17616,52 @@ def _windows_console() -> bool:
         return False
 
 
-def _windows_popen_bridge(env: dict, log_handle) -> bool:
-    """The same python the command is already using. A console run keeps this process."""
-    flags = _windows_no_window() | subprocess.CREATE_NEW_PROCESS_GROUP
-    breakaway = flags | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
-    cmd = [sys.executable, str(SKILL_ROOT / "scripts" / "calendar-bridge.py")]
-    for creation in (breakaway, flags):
-        try:
-            subprocess.Popen(
-                cmd,
-                cwd=str(SKILL_ROOT),
-                env=env,
-                stdin=subprocess.DEVNULL,
-                stdout=log_handle,
-                stderr=subprocess.STDOUT,
-                creationflags=creation,
-            )
-            return True
-        except OSError:
-            continue
-    return False
+def _windows_shell_bridge(env: dict, log_path: pathlib.Path) -> bool:
+    """Start pythonw outside this console. A shared stdout handle makes that process exit at once."""
+    import ctypes
+
+    py = windows_python_exe() or pathlib.Path(sys.executable)
+    runner = windows_pythonw(py)
+    serve = SKILL_ROOT / "scripts" / "windows-serve.py"
+    bridge = SKILL_ROOT / "scripts" / "calendar-bridge.py"
+    try:
+        env_path = SKILL_ROOT / "out" / ".bridge-env.json"
+        env_path.write_text(json.dumps(env), encoding="utf-8")
+    except OSError:
+        return False
+    params = subprocess.list2cmdline(["-u", str(serve), str(bridge), str(env_path), str(log_path)])
+    try:
+        shell = ctypes.WinDLL("shell32", use_last_error=True)
+        shell.ShellExecuteW.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_wchar_p,
+            ctypes.c_wchar_p,
+            ctypes.c_wchar_p,
+            ctypes.c_wchar_p,
+            ctypes.c_int,
+        ]
+        shell.ShellExecuteW.restype = ctypes.c_void_p
+        rc = shell.ShellExecuteW(None, "open", str(runner), params, str(SKILL_ROOT), 0) or 0
+    except Exception:
+        rc = 0
+    if int(rc) > 32:
+        return True
+    flags = subprocess.CREATE_NEW_PROCESS_GROUP
+    if runner.name.lower() != "pythonw.exe":
+        flags |= _windows_no_window()
+    try:
+        subprocess.Popen(
+            [str(runner), "-u", str(serve), str(bridge), str(env_path), str(log_path)],
+            cwd=str(SKILL_ROOT),
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=flags,
+        )
+    except OSError:
+        return False
+    return True
 
 
 def _windows_wmi_bridge(env: dict, log_path: pathlib.Path) -> bool:
@@ -17649,19 +17694,15 @@ def start_detached() -> None:
     if sys.platform == "win32":
         try:
             (SKILL_ROOT / "out").mkdir(parents=True, exist_ok=True)
-            log_handle = open(_bridge_log_path(), "a", encoding="utf-8", buffering=1)
-            log_handle.write("\n--- start ---\n")
-            log_handle.flush()
+            with _bridge_log_path().open("a", encoding="utf-8") as handle:
+                handle.write("\n--- start ---\n")
         except OSError:
-            log_handle = open(os.devnull, "a", encoding="utf-8")
-        # A command window is not Chrome's job. Start the python that is already running.
-        if _windows_console() or not _windows_in_job():
-            _windows_popen_bridge(env, log_handle)
-            if wait_for_our_port(6):
+            pass
+        log_path = _bridge_log_path()
+        if _windows_in_job() and not _windows_console():
+            if _windows_wmi_bridge(env, log_path):
                 return
-        if _windows_wmi_bridge(env, _bridge_log_path()) and wait_for_our_port(6):
-            return
-        _windows_popen_bridge(env, log_handle)
+        _windows_shell_bridge(env, log_path)
         return
     log = SKILL_ROOT / "out" / ".bridge.log"
     try:
@@ -17903,15 +17944,17 @@ def main():
     enable_claude_google_plugin()
     refresh_page_shell()
     preferred = int(os.environ.get("DAY_PLANNER_PORT", str(PORT_START)))
-    httpd, bound = bind_server(preferred)
+    try:
+        httpd, bound = bind_server(preferred)
+    except Exception as exc:
+        _startup_log("bind failed: %s" % exc)
+        raise
     PORT = bound
     PROCESS_VERSION = packed_extension_version()
     PORT_FILE.parent.mkdir(parents=True, exist_ok=True)
     PORT_FILE.write_text(str(bound), encoding="utf-8")
-    try:
-        write_autostart_files()
-    except Exception:
-        pass
+    _startup_log("listening %s" % bound)
+    threading.Thread(target=_write_autostart_quiet, daemon=True).start()
     _idle_stop.clear()
     threading.Thread(target=idle_watch, args=(httpd,), daemon=True).start()
     with PLAN_LOCK:
@@ -17926,6 +17969,9 @@ def main():
             )
     try:
         httpd.serve_forever()
+    except Exception as exc:
+        _startup_log("server failed: %s" % exc)
+        raise
     finally:
         _idle_stop.set()
         try:

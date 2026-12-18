@@ -22,6 +22,8 @@ def main() -> None:
         log = open(log_path, "a", encoding="utf-8", buffering=1)
         sys.stdout = log
         sys.stderr = log
+        log.write("--- serve ---\n")
+        log.flush()
     try:
         with open(env_path, encoding="utf-8") as handle:
             incoming = json.load(handle)
