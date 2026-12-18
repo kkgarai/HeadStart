@@ -1,6 +1,6 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **1.27.0**.
+Chrome extension for an engineer’s shift. Version **1.28.0**.
 
 It brings cases, GUS, Slack, mail, and the calendar onto one page for the shift. You run it at the start, mid-day, and before you log off.
 
@@ -18,7 +18,7 @@ python3 setup-headstart.py
 
 On Windows, from that same folder, run `py -3 setup-headstart.py`.
 
-The script updates this clone, asks which installed browser to use, and registers a local helper for that browser. It opens that browser’s extensions page and prints the folder to load. The folder contains `manifest.json`.
+On a Mac and on Linux the script asks which installed browser to use, registers the local helper, and opens that browser’s extensions page. On Windows it registers the helper and prints the folder. It leaves the browser closed. The folder contains `manifest.json`.
 
 Turn on **Developer mode**, click **Load unpacked**, and choose that folder. Then click the HeadStart toolbar icon.
 
