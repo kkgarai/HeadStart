@@ -164,7 +164,7 @@
           <tr><td>Linux</td><td><span class="file">Install Linux.sh</span></td></tr>
         </tbody>
       </table>
-      <p><span class="file">Install</span> downloads HeadStart, copies these files into <span class="file">setup</span>, removes the unzipped download, and opens the extensions page.</p>
+      <p><span class="file">Install</span> downloads HeadStart, copies these files into <span class="file">setup</span>, and removes the unzipped download. On a Mac and on Linux it opens the extensions page. On Windows it prints the folder and leaves the browser closed.</p>
       <p><span class="file">Setup</span> is only for later, when that folder is already on the computer and the toolbar cannot start the helper. It does not download anything. The files are <span class="file">Setup Mac.command</span>, <span class="file">Setup Windows.bat</span>, and <span class="file">Setup Linux.sh</span>.</p>
       <p><span class="file">Uninstall</span> removes the helper. It does not delete the HeadStart folder, and it does not remove the extension from the browser.</p>
       <p>The folder to load is <span class="file">~/HeadStart</span> on Mac and Linux, and <span class="file">%USERPROFILE%\HeadStart</span> on Windows. It contains <span class="file">manifest.json</span>.</p>
@@ -192,7 +192,7 @@
     <section>
       <h2>Load it in the browser</h2>
       <ol>
-        <li>If the installer asks which browser, pick one.</li>
+        <li>On a Mac or on Linux, if the installer asks which browser, pick one. On Windows, open <span class="file">chrome://extensions</span> yourself.</li>
         <li>On the extensions page, turn on <strong>Developer mode</strong>.</li>
         <li>Click <strong>Load unpacked</strong> and choose the folder the installer printed.</li>
         <li>Click the HeadStart toolbar icon.</li>

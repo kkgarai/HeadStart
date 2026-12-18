@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """HeadStart setup demo.
 
-Detects this computer, asks which installed browser to use, clones main
-when this file is not already inside a checkout, then fast-forwards
-main on later runs. It registers the native host and opens that
-browser's extensions page.
+Detects this computer, clones main when this file is not already inside
+a checkout, then fast-forwards main on later runs. It registers the
+native host. On Mac and Linux it asks which browser to use and opens
+that browser's extensions page. On Windows it prints the folder and
+leaves the browser closed.
 
 Chrome still needs one click: Developer mode, then Load unpacked, on the
 folder this script prints.
@@ -369,6 +370,14 @@ def main() -> int:
     root = ensure_checkout()
     print(f"HeadStart folder: {root}")
     retire_download(root)
+    if os.name == "nt":
+        status = register_host(root)
+        print()
+        print("Open chrome://extensions in the browser.")
+        print("  Developer mode → Load unpacked →")
+        print(f"  {root}")
+        print("Then click the HeadStart toolbar icon.")
+        return status
     browser = choose_browser(installed_browsers())
     if browser is None:
         print("No Chrome, Edge, Brave, Vivaldi, or Chromium install was found.")
