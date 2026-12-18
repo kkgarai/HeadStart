@@ -2200,40 +2200,71 @@ def normalize_chronology(data: dict) -> None:
             it["peek"]["chronology"] = out
 
 
-def _listed_case_numbers(it: dict) -> list[str]:
+def _eight_digit_numbers(text: object) -> list[str]:
+    out: list[str] = []
+    for match in re.finditer(r"\b(\d{8,})\b", str(text or "")):
+        if match.group(1) not in out:
+            out.append(match.group(1))
+    return out
+
+
+def _scrub_case_text(text: object, keep: str) -> str:
+    def repl(match: re.Match) -> str:
+        return match.group(0) if match.group(1) == keep else ""
+
+    out = re.sub(r"\b(\d{8,})\b", repl, str(text or ""))
+    out = re.sub(r"\bbatch\b", "", out, flags=re.I)
+    out = re.sub(r"\b\d+\s+cases\b", "", out, flags=re.I)
+    out = re.sub(r"\s+\b(?:and|or)\b\s*$", "", out, flags=re.I)
+    out = re.sub(r"^\s*\b(?:and|or)\b\s+", "", out, flags=re.I)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    out = re.sub(r"\s+([,;])", r"\1", out)
+    return out.strip(" ,;/-—")
+
+
+def _bunch_row_prefix(title: object) -> str:
+    key = _section_key(title)
+    if re.search(r"follow-up due|needs a touch", key, re.I):
+        return "follow"
+    if re.search(r"still watching|no action|^watch\b", key, re.I):
+        return "watch"
+    return "case"
+
+
+def _claimed_case_numbers(it: dict) -> list[str]:
+    """Numbers the model put on the row. Detail is included only as text the check counts."""
     nums: list[str] = []
-    seen: set[str] = set()
 
     def add(raw: object) -> None:
+        for num in _eight_digit_numbers(raw):
+            if num not in nums:
+                nums.append(num)
         digits = re.sub(r"\D", "", str(raw or ""))
-        if len(digits) >= 6 and digits not in seen:
-            seen.add(digits)
+        if re.fullmatch(r"\d{8,}", digits) and digits not in nums:
             nums.append(digits)
 
     add(it.get("caseNumber"))
     for key in ("caseNumbers", "cases"):
         raw = it.get(key)
         if isinstance(raw, list):
-            for x in raw:
-                if isinstance(x, dict):
-                    add(x.get("caseNumber") or x.get("Id") or x.get("id"))
+            for item in raw:
+                if isinstance(item, dict):
+                    add(item.get("caseNumber") or item.get("Id") or item.get("id"))
                 else:
-                    add(x)
-    blob = str(it.get("label") or "") + " " + str(it.get("detail") or "")
-    for m in re.finditer(r"\b(\d{8,})\b", blob):
-        add(m.group(1))
+                    add(item)
+        else:
+            add(raw)
+    for num in _eight_digit_numbers(it.get("label")):
+        add(num)
     return nums
 
 
-def _is_case_bunch(it: dict) -> bool:
-    blob = str(it.get("label") or "") + " " + str(it.get("detail") or "")
-    if re.search(r"\bbatch\b|\b\d+\s+cases\b", blob, re.I):
-        return True
-    return len(_listed_case_numbers(it)) > 1
-
-
 def split_bunched_cases(data: dict) -> None:
-    """Follow-up due / Still watching: one case per row, never a bunched count."""
+    """Shape only. The model ranked the cases. Python does not write Peek or move a bucket.
+
+    A row the publish check would reject is separated so each case number the model
+    already wrote is one row, and that row's label and detail name only that case.
+    """
     if not isinstance(data, dict):
         return
     for sec in data.get("sections") or []:
@@ -2245,34 +2276,57 @@ def split_bunched_cases(data: dict) -> None:
             re.I,
         ):
             continue
+        prefix = _bunch_row_prefix(sec.get("title"))
 
         def explode(rows: list) -> list:
             out = []
             for it in rows or []:
                 if not isinstance(it, dict):
-                    continue
-                nums = _listed_case_numbers(it)
-                if not _is_case_bunch(it) or len(nums) <= 1:
-                    if nums and not it.get("caseNumber"):
-                        it["caseNumber"] = nums[0]
                     out.append(it)
                     continue
-                for n in nums:
-                    row = {
-                        k: v
-                        for k, v in it.items()
-                        if k not in ("id", "label", "caseNumber", "caseNumbers", "cases", "done", "doneIds")
-                    }
-                    row["id"] = "case-" + n
-                    row["kind"] = "case"
-                    row["caseNumber"] = n
-                    row["asTask"] = True
-                    lab = str(it.get("label") or "")
-                    lab = re.sub(r"\bbatch\b.*", "", lab, flags=re.I).strip(" —-")
-                    if not re.search(rf"\b{n}\b", lab):
-                        lab = f"Case {n}" + (f" — {lab}" if lab else "")
-                    row["label"] = lab or f"Case {n}"
-                    out.append(row)
+                claimed = _claimed_case_numbers(it)
+                detail_nums = _eight_digit_numbers(it.get("detail"))
+                if len(claimed) <= 1 and len(detail_nums) > 1 and not claimed:
+                    claimed = detail_nums
+                if len(claimed) > 1:
+                    for num in claimed:
+                        row = {
+                            key: value
+                            for key, value in it.items()
+                            if key not in (
+                                "id",
+                                "label",
+                                "detail",
+                                "caseNumber",
+                                "caseNumbers",
+                                "cases",
+                                "done",
+                                "doneIds",
+                            )
+                        }
+                        row["id"] = f"{prefix}-{num}"
+                        row["kind"] = "case"
+                        row["caseNumber"] = num
+                        label = _scrub_case_text(it.get("label"), num)
+                        if num not in label:
+                            label = f"Case {num}" + (f" — {label}" if label else "")
+                        row["label"] = label or f"Case {num}"
+                        row["detail"] = _scrub_case_text(it.get("detail"), num)
+                        out.append(row)
+                    continue
+                keep = claimed[0] if claimed else (detail_nums[0] if len(detail_nums) == 1 else "")
+                blob = str(it.get("label") or "") + " " + str(it.get("detail") or "")
+                foreign = [num for num in _eight_digit_numbers(blob) if num != keep]
+                batched = bool(re.search(r"\bbatch\b|\b\d+\s+cases\b", blob, re.I))
+                if keep and (foreign or batched):
+                    it["caseNumber"] = keep
+                    it["label"] = _scrub_case_text(it.get("label"), keep) or f"Case {keep}"
+                    it["detail"] = _scrub_case_text(it.get("detail"), keep)
+                    it.pop("caseNumbers", None)
+                    it.pop("cases", None)
+                elif keep and not str(it.get("caseNumber") or "").strip():
+                    it["caseNumber"] = keep
+                out.append(it)
             return out
 
         sec["items"] = explode(sec.get("items") or [])
@@ -6088,4 +6142,6 @@ def sanitize(data: dict) -> dict:
     drop_gus_notices_from_slack(data)
     ensure_gus_bot_rows(data)
     fill_gus_item_peeks(data)
+    split_bunched_cases(data)
+    drop_unowned_cases(data)
     return data

@@ -7499,6 +7499,9 @@ def repair_plan_prompt(fails: list[str]) -> str:
         "If plan-ai.json already has todayPlan rows, keep those rows. Never replace todayPlan with []. "
         "Do not write slack or mail. "
         "If the digest has a ## lap-mail block, the gus row label includes that LAP case number. "
+        "A FAIL bunch row lists two cases. You split it. One case number per Follow-up due row "
+        "and per Still watching row. The label and the detail name that one case only. "
+        "Python does not split the row. "
         "Write the complete /tmp/plan-ai.json again. Then stop.\n"
         + lines
     )
