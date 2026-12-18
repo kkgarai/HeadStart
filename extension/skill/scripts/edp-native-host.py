@@ -21,7 +21,7 @@ import time
 import urllib.request
 
 CHROME_EXTENSION_ID = "ojpfakkcgmefanbomdfpglbioapoabfh"
-HOST_LOGIC_VERSION = 12
+HOST_LOGIC_VERSION = 13
 
 
 def read_msg():
@@ -1148,11 +1148,13 @@ def main() -> None:
     env["DAY_PLANNER_PORT"] = env.get("DAY_PLANNER_PORT") or "8765"
     env["DAY_PLANNER_PORT_FILE"] = str(root / "out" / ".bridge-port")
     env["DAY_PLANNER_EXTENSION_VERSION"] = str(msg.get("version") or "").strip()
+    env["PYTHONUNBUFFERED"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
     try:
         check_kwargs = {
             "env": env,
             "cwd": str(root),
-            "timeout": 40,
+            "timeout": 55,
             "stderr": subprocess.PIPE,
         }
         if os.name == "nt":
@@ -1166,7 +1168,7 @@ def main() -> None:
             return
         url = (out.decode("utf-8", "replace") or "").strip().splitlines()[-1].strip()
         if not url.startswith("http://127.0.0.1:"):
-            write_msg({"ok": False, "error": "bridge did not start"})
+            write_msg({"ok": False, "error": (url or "bridge did not start")[:240]})
             return
         write_msg({"ok": True, "url": url})
     except subprocess.CalledProcessError as exc:

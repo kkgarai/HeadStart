@@ -1,6 +1,6 @@
 # HeadStart
 
-Chrome extension for an engineer’s shift. Version **1.24.0**.
+Chrome extension for an engineer’s shift. Version **1.25.0**.
 
 It brings cases, GUS, Slack, mail, and the calendar onto one page for the shift. You run it at the start, mid-day, and before you log off.
 

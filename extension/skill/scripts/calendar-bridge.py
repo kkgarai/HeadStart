@@ -1060,10 +1060,24 @@ def listener_root(port: int) -> str:
     return os.path.normpath(str(data.get("root") or ""))
 
 
+def same_skill_root(left: str, right: str) -> bool:
+    """Windows paths differ by case and by short names. Both are this skill."""
+    a = os.path.normpath(str(left or ""))
+    b = os.path.normpath(str(right or ""))
+    if not a or not b:
+        return False
+    if os.path.normcase(a) == os.path.normcase(b):
+        return True
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
 def is_our_listener(port: int) -> bool:
     if not is_planner_service(port):
         return False
-    return listener_root(port) == os.path.normpath(str(SKILL_ROOT))
+    return same_skill_root(listener_root(port), str(SKILL_ROOT))
 
 
 def shutdown_our_listeners() -> None:
@@ -1139,7 +1153,7 @@ def stop_other_planner_listeners(keep_root: str) -> None:
     for port in range(PORT_START, PORT_START + PORT_SPAN):
         if not is_planner_service(port):
             continue
-        if listener_root(port) == keep:
+        if same_skill_root(listener_root(port), keep):
             continue
         try:
             req = urllib.request.Request(
@@ -1169,7 +1183,7 @@ def stop_other_planner_listeners(keep_root: str) -> None:
         for port in range(PORT_START, PORT_START + PORT_SPAN):
             if not is_planner_service(port):
                 continue
-            if listener_root(port) == keep:
+            if same_skill_root(listener_root(port), keep):
                 continue
             busy = True
             break
@@ -17542,6 +17556,83 @@ def stop_bridge() -> None:
     stop_our_processes()
 
 
+def _bridge_log_path() -> pathlib.Path:
+    return SKILL_ROOT / "out" / ".bridge.log"
+
+
+def _bridge_log_line() -> str:
+    try:
+        lines = _bridge_log_path().read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return ""
+    for line in reversed(lines):
+        text = line.strip()
+        if text and not text.startswith("---"):
+            return text[:240]
+    return ""
+
+
+def _windows_in_job() -> bool:
+    """Chrome puts the native host in a job that kills the bridge when the host exits."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+
+        result = ctypes.c_int()
+        ok = ctypes.windll.kernel32.IsProcessInJob(
+            ctypes.windll.kernel32.GetCurrentProcess(),
+            None,
+            ctypes.byref(result),
+        )
+        return bool(ok) and bool(result.value)
+    except Exception:
+        return False
+
+
+def _windows_console() -> bool:
+    try:
+        return bool(sys.stdin) and sys.stdin.isatty()
+    except Exception:
+        return False
+
+
+def _windows_popen_bridge(env: dict, log_handle) -> bool:
+    """The same python the command is already using. A console run keeps this process."""
+    flags = _windows_no_window() | subprocess.CREATE_NEW_PROCESS_GROUP
+    breakaway = flags | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+    cmd = [sys.executable, str(SKILL_ROOT / "scripts" / "calendar-bridge.py")]
+    for creation in (breakaway, flags):
+        try:
+            subprocess.Popen(
+                cmd,
+                cwd=str(SKILL_ROOT),
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=log_handle,
+                stderr=subprocess.STDOUT,
+                creationflags=creation,
+            )
+            return True
+        except OSError:
+            continue
+    return False
+
+
+def _windows_wmi_bridge(env: dict, log_path: pathlib.Path) -> bool:
+    py = windows_python_exe() or pathlib.Path(sys.executable)
+    runner = windows_pythonw(py)
+    serve = SKILL_ROOT / "scripts" / "windows-serve.py"
+    bridge = SKILL_ROOT / "scripts" / "calendar-bridge.py"
+    try:
+        env_path = SKILL_ROOT / "out" / ".bridge-env.json"
+        env_path.write_text(json.dumps(env), encoding="utf-8")
+    except OSError:
+        return False
+    command = f'"{runner}" -u "{serve}" "{bridge}" "{env_path}" "{log_path}"'
+    return _windows_wmi_start(command, str(SKILL_ROOT))
+
+
 def start_detached() -> None:
     if find_our_port():
         return
@@ -17552,35 +17643,25 @@ def start_detached() -> None:
     env["DAY_PLANNER_SKILL"] = str(SKILL_ROOT)
     env["ENGINEER_DAY_PLANNER_ROOT"] = str(SKILL_ROOT)
     env["PYTHONUNBUFFERED"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
     env["PATH"] = os.pathsep.join(login_path_dirs())
     bridge = SKILL_ROOT / "scripts" / "calendar-bridge.py"
     if sys.platform == "win32":
-        py = windows_python_exe() or pathlib.Path(sys.executable)
-        runner = windows_pythonw(py)
-        serve = SKILL_ROOT / "scripts" / "windows-serve.py"
         try:
             (SKILL_ROOT / "out").mkdir(parents=True, exist_ok=True)
-            env_path = SKILL_ROOT / "out" / ".bridge-env.json"
-            env_path.write_text(json.dumps(env), encoding="utf-8")
+            log_handle = open(_bridge_log_path(), "a", encoding="utf-8", buffering=1)
+            log_handle.write("\n--- start ---\n")
+            log_handle.flush()
         except OSError:
+            log_handle = open(os.devnull, "a", encoding="utf-8")
+        # A command window is not Chrome's job. Start the python that is already running.
+        if _windows_console() or not _windows_in_job():
+            _windows_popen_bridge(env, log_handle)
+            if wait_for_our_port(6):
+                return
+        if _windows_wmi_bridge(env, _bridge_log_path()) and wait_for_our_port(6):
             return
-        command = f'"{runner}" -u "{serve}" "{bridge}" "{env_path}"'
-        if runner.name.lower() == "pythonw.exe" and _windows_wmi_start(command, str(SKILL_ROOT)):
-            return
-        subprocess.Popen(
-            [str(runner), "-u", str(serve), str(bridge), str(env_path)],
-            cwd=str(SKILL_ROOT),
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            close_fds=True,
-            creationflags=(
-                _windows_no_window()
-                | subprocess.CREATE_NEW_PROCESS_GROUP
-                | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
-            ),
-        )
+        _windows_popen_bridge(env, log_handle)
         return
     log = SKILL_ROOT / "out" / ".bridge.log"
     try:
@@ -17756,14 +17837,20 @@ def ensure_bridge() -> int:
         start_detached()
         port = wait_for_our_port(20 if sys.platform == "win32" else 8)
         if not port:
-            raise SystemExit("engineer-day-planner: could not start the local bridge")
+            detail = _bridge_log_line()
+            raise SystemExit(
+                "engineer-day-planner: could not start the local bridge"
+                + ((". " + detail) if detail else "")
+            )
         stop_other_planner_listeners(ours)
         return finish_ensure(port)
     start_detached()
     port = wait_for_our_port(20 if sys.platform == "win32" else 8)
     if not port:
+        detail = _bridge_log_line()
         raise SystemExit(
             "engineer-day-planner: could not start the local bridge; the previous one is still running"
+            + ((". " + detail) if detail else "")
         )
     stop_other_planner_listeners(ours)
     return finish_ensure(port)
@@ -17805,13 +17892,13 @@ def main():
     if "--ensure" in sys.argv or "--install-autostart" in sys.argv:
         apply_extension_version()
         port = ensure_bridge()
-        print(f"http://{HOST}:{port}")
+        print(f"http://{HOST}:{port}", flush=True)
         return
     if "--restart" in sys.argv:
         apply_extension_version()
         stop_bridge()
         port = ensure_bridge()
-        print(f"http://{HOST}:{port}")
+        print(f"http://{HOST}:{port}", flush=True)
         return
     enable_claude_google_plugin()
     refresh_page_shell()
