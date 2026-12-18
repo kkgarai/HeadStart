@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import sys
 import re
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -4068,7 +4069,16 @@ def _done_ledger_files() -> list[pathlib.Path]:
     here = pathlib.Path(__file__).resolve().parent.parent / "out" / ".done-keys.json"
     if here.is_file():
         found.append(here)
-    runs = pathlib.Path.home() / "Library" / "Application Support" / "engineer-day-planner" / "runs"
+    home = pathlib.Path.home()
+    if os.name == "nt":
+        local = os.environ.get("LOCALAPPDATA") or ""
+        base = pathlib.Path(local) if local else home / "AppData" / "Local"
+    elif sys.platform == "darwin":
+        base = home / "Library" / "Application Support"
+    else:
+        config = os.environ.get("XDG_CONFIG_HOME") or ""
+        base = pathlib.Path(config) if config else home / ".config"
+    runs = base / "engineer-day-planner" / "runs"
     try:
         extra = [path for path in runs.glob("*/skill/out/.done-keys.json") if path.is_file()]
     except OSError:

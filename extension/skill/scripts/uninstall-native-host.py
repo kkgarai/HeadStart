@@ -23,7 +23,16 @@ PORT_END = 8799
 
 
 def support_dir() -> pathlib.Path:
-    return pathlib.Path.home() / "Library" / "Application Support" / "engineer-day-planner"
+    home = pathlib.Path.home()
+    if sys.platform == "darwin":
+        return home / "Library" / "Application Support" / "engineer-day-planner"
+    if os.name == "nt":
+        local = os.environ.get("LOCALAPPDATA") or ""
+        base = pathlib.Path(local) if local else home / "AppData" / "Local"
+        return base / "engineer-day-planner"
+    config = os.environ.get("XDG_CONFIG_HOME") or ""
+    base = pathlib.Path(config) if config else home / ".config"
+    return base / "engineer-day-planner"
 
 
 def this_skill() -> pathlib.Path:
@@ -264,6 +273,14 @@ def remove_owned_files(skill: pathlib.Path) -> None:
         "update-source.json",
         "apply-update.status",
         "apply-update.command",
+    ):
+        remove_file(support_dir() / name)
+    for name in (
+        "edp-native-host.cmd",
+        "edp-native-host.exe",
+        "edp-host.command.txt",
+        "start-bridge.json",
+        "start-bridge.ps1",
     ):
         remove_file(support_dir() / name)
     remove_file(skill / "scripts" / "edp-native-host.cmd")

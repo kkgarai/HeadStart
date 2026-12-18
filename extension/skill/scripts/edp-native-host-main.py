@@ -21,7 +21,7 @@ import time
 import urllib.request
 
 CHROME_EXTENSION_ID = "ojpfakkcgmefanbomdfpglbioapoabfh"
-HOST_LOGIC_VERSION = 10
+HOST_LOGIC_VERSION = 12
 
 
 def read_msg():
@@ -256,7 +256,16 @@ def skill_is_readable(skill: pathlib.Path | None) -> bool:
 
 
 def support_dir() -> pathlib.Path:
-    return pathlib.Path.home() / "Library" / "Application Support" / "engineer-day-planner"
+    home = pathlib.Path.home()
+    if sys.platform == "darwin":
+        return home / "Library" / "Application Support" / "engineer-day-planner"
+    if os.name == "nt":
+        local = os.environ.get("LOCALAPPDATA") or ""
+        base = pathlib.Path(local) if local else home / "AppData" / "Local"
+        return base / "engineer-day-planner"
+    config = os.environ.get("XDG_CONFIG_HOME") or ""
+    base = pathlib.Path(config) if config else home / ".config"
+    return base / "engineer-day-planner"
 
 
 def note_skill(name: str) -> pathlib.Path | None:
@@ -404,8 +413,9 @@ def candidate_skills() -> list[pathlib.Path]:
         raw = (os.environ.get(key) or "").strip()
         if raw:
             push(as_skill(pathlib.Path(raw)))
-    beside = pathlib.Path(__file__).resolve().parent / "skill"
-    push(as_skill(beside))
+    here = pathlib.Path(__file__).resolve()
+    push(as_skill(here.parent.parent))
+    push(as_skill(here.parent / "skill"))
     return found
 
 
@@ -1049,6 +1059,15 @@ def logout_alert(title: str, message: str, key: str) -> dict:
     if _pid_alive(pidfile):
         return {"ok": True, "showing": True}
     host = pathlib.Path(sys.argv[0]).resolve()
+    popen_kwargs = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+    }
+    if os.name == "nt":
+        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    else:
+        popen_kwargs["start_new_session"] = True
     proc = subprocess.Popen(
         [
             sys.executable,
@@ -1058,11 +1077,8 @@ def logout_alert(title: str, message: str, key: str) -> dict:
             str(message or "Nothing Still Open")[:300],
             digits,
         ],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-        cwd="/tmp",
+        **popen_kwargs,
+        cwd=str(folder),
     )
     try:
         pidfile.write_text(str(proc.pid), encoding="utf-8")
@@ -1133,12 +1149,17 @@ def main() -> None:
     env["DAY_PLANNER_PORT_FILE"] = str(root / "out" / ".bridge-port")
     env["DAY_PLANNER_EXTENSION_VERSION"] = str(msg.get("version") or "").strip()
     try:
+        check_kwargs = {
+            "env": env,
+            "cwd": str(root),
+            "timeout": 40,
+            "stderr": subprocess.PIPE,
+        }
+        if os.name == "nt":
+            check_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
         out = subprocess.check_output(
             [sys.executable, str(bridge), flag],
-            env=env,
-            cwd=str(root),
-            timeout=40,
-            stderr=subprocess.PIPE,
+            **check_kwargs,
         )
         if cmd == "stop":
             write_msg({"ok": True, "stopped": True})
