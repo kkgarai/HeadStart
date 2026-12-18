@@ -413,7 +413,7 @@ def main() -> int:
             [sys.executable, str(bridge), "--ensure"],
             env=env,
             cwd=str(run_skill),
-            timeout=60,
+            timeout=90,
         )
     except subprocess.CalledProcessError as exc:
         sys.stderr.write(
