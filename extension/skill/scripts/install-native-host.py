@@ -224,7 +224,16 @@ def in_protected_home(path: pathlib.Path) -> bool:
 
 
 def host_support_dir() -> pathlib.Path:
-    return pathlib.Path.home() / "Library" / "Application Support" / "engineer-day-planner"
+    home = pathlib.Path.home()
+    if sys.platform == "darwin":
+        return home / "Library" / "Application Support" / "engineer-day-planner"
+    if os.name == "nt":
+        local = os.environ.get("LOCALAPPDATA") or ""
+        base = pathlib.Path(local) if local else home / "AppData" / "Local"
+        return base / "engineer-day-planner"
+    config = os.environ.get("XDG_CONFIG_HOME") or ""
+    base = pathlib.Path(config) if config else home / ".config"
+    return base / "engineer-day-planner"
 
 
 def remember_update_source(skill: pathlib.Path) -> None:

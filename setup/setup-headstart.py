@@ -188,7 +188,7 @@ def launcher_download_dir(root: Path) -> Path | None:
 
 def _schedule_windows_remove(src: Path) -> None:
     """The installer window still has this folder open. Remove it after that window closes."""
-    flags = 0x00000008 | 0x00000200 | 0x08000000
+    flags = 0x08000000
     command = (
         "for /L %i in (1,1,30) do @("
         f'rmdir /s /q "{src}" >nul 2>&1 && exit /b 0'

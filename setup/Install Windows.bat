@@ -1,5 +1,5 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
 if exist "%~dp0manifest.json" if exist "%~dp0setup-headstart.py" (
   call :runpy "%~dp0setup-headstart.py"
@@ -58,27 +58,51 @@ set "HEADSTART_LAUNCHER_DIR=%~dp0"
 call :runpy "%~dp0setup-headstart.py"
 goto finish
 
+:findpython
+set "PYEXE="
+set "PYARGS="
+if exist "%SystemRoot%\py.exe" (
+  set "PYEXE=%SystemRoot%\py.exe"
+  set "PYARGS=-3"
+  goto :eof
+)
+if exist "%LocalAppData%\Programs\Python\Launcher\py.exe" (
+  set "PYEXE=%LocalAppData%\Programs\Python\Launcher\py.exe"
+  set "PYARGS=-3"
+  goto :eof
+)
+for /d %%D in ("%LocalAppData%\Programs\Python\Python3*") do (
+  if not defined PYEXE if exist "%%~D\python.exe" set "PYEXE=%%~D\python.exe"
+)
+if defined PYEXE goto :eof
+for /d %%D in ("%ProgramFiles%\Python3*") do (
+  if not defined PYEXE if exist "%%~D\python.exe" set "PYEXE=%%~D\python.exe"
+)
+if defined PYEXE goto :eof
+for /f "delims=" %%P in ('where py 2^>nul') do (
+  echo %%P | findstr /I /C:"\WindowsApps\" >nul
+  if errorlevel 1 if not defined PYEXE (
+    set "PYEXE=%%P"
+    set "PYARGS=-3"
+  )
+)
+if defined PYEXE goto :eof
+for /f "delims=" %%P in ('where python 2^>nul') do (
+  echo %%P | findstr /I /C:"\WindowsApps\" >nul
+  if errorlevel 1 if not defined PYEXE set "PYEXE=%%P"
+)
+goto :eof
+
 :runpy
-where py >nul 2>&1
-if not errorlevel 1 (
-  py -3 "%~1"
-  set "status=%ERRORLEVEL%"
+call :findpython
+if not defined PYEXE (
+  echo Python 3 was not found. Install it from python.org, then double-click this file again.
+  echo The Microsoft Store Python alias opens a window and does not run this install.
+  set "status=1"
   goto :eof
 )
-where python >nul 2>&1
-if not errorlevel 1 (
-  python "%~1"
-  set "status=%ERRORLEVEL%"
-  goto :eof
-)
-where python3 >nul 2>&1
-if not errorlevel 1 (
-  python3 "%~1"
-  set "status=%ERRORLEVEL%"
-  goto :eof
-)
-echo Python 3 is required.
-set "status=1"
+"!PYEXE!" !PYARGS! "%~1"
+set "status=!ERRORLEVEL!"
 goto :eof
 
 :finish

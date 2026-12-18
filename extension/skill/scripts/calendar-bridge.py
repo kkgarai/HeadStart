@@ -1596,9 +1596,13 @@ def _adaptor_candidates() -> list[str]:
             if path.name.startswith("mcp-adaptor"):
                 add(str(path))
     add(str(HOME / ".devbar" / "bin" / "mcp-adaptor"))
+    if os.name == "nt":
+        local = os.environ.get("LOCALAPPDATA") or ""
+        if local:
+            add(str(pathlib.Path(local) / "mcp-adaptor" / "mcp-adaptor.exe"))
+            add(str(pathlib.Path(local) / "Devbar" / "mcp-adaptor.exe"))
     for name in ("mcp-adaptor", "mcp-adaptor-go"):
-        found_which = shutil.which(name) or ""
-        add(found_which)
+        add(which_named(name))
     found.sort(key=lambda item: item[0], reverse=True)
     return [path for _mtime, path in found]
 
@@ -1770,14 +1774,17 @@ def _launch_adaptor_auth(args: list[str], key: str, log_name: str) -> subprocess
         env = dict(os.environ)
         env.setdefault("MCP_ADAPTOR_ENV", "prod")
         env["MCP_ADAPTOR_PASSTHROUGH"] = "off"
-        proc = subprocess.Popen(
-            [binary, "auth", *args],
-            stdin=subprocess.DEVNULL,
-            stdout=handle,
-            stderr=subprocess.STDOUT,
-            env=env,
-            start_new_session=True,
-        )
+        kwargs = {
+            "stdin": subprocess.DEVNULL,
+            "stdout": handle,
+            "stderr": subprocess.STDOUT,
+            "env": env,
+        }
+        if sys.platform == "win32":
+            kwargs["creationflags"] = _windows_no_window()
+        else:
+            kwargs["start_new_session"] = True
+        proc = subprocess.Popen([binary, "auth", *args], **kwargs)
         _DX_AUTH_PROCS[key] = proc
         return proc
 
@@ -1809,12 +1816,10 @@ def _login_url(text: str) -> str:
 def _open_browser(url: str) -> None:
     if not url.startswith("https://"):
         return
-    if sys.platform == "darwin":
-        cmd = ["open", url]
-    elif sys.platform == "win32":
-        cmd = ["cmd", "/c", "start", "", url]
-    else:
-        cmd = ["xdg-open", url]
+    if sys.platform == "win32":
+        os.startfile(url)  # type: ignore[attr-defined]
+        return
+    cmd = ["open", url] if sys.platform == "darwin" else ["xdg-open", url]
     subprocess.Popen(
         cmd,
         stdin=subprocess.DEVNULL,
@@ -1844,7 +1849,7 @@ def _auth_shows_browser(log_name: str, proc: subprocess.Popen, wait: float = 4.0
 def _auth_log_ok(log_name: str, provider: str) -> bool:
     """A finished *provider* login. A QuantumK gateway success is not this provider."""
     paths = [SKILL_ROOT / "out" / log_name]
-    runs = HOME / "Library" / "Application Support" / "engineer-day-planner" / "runs"
+    runs = app_support_dir() / "runs"
     if runs.is_dir():
         paths.extend(runs.glob("*/skill/out/" + log_name))
     for path in paths:
@@ -17130,28 +17135,200 @@ def write_windows_native_host_registry(manifest_path: pathlib.Path) -> None:
             continue
 
 
+def _windows_no_window() -> int:
+    return getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+
+
+def _windows_store_stub(path: pathlib.Path) -> bool:
+    return "windowsapps" in str(path).replace("\\", "/").lower()
+
+
+_WINDOWS_PYTHON: pathlib.Path | None = None
+_WINDOWS_PYTHON_LOOKED = False
+
+
+def windows_python_exe() -> pathlib.Path | None:
+    """A real python.exe. The WindowsApps alias opens a window and then exits."""
+    global _WINDOWS_PYTHON, _WINDOWS_PYTHON_LOOKED
+    if os.name != "nt":
+        return None
+    if _WINDOWS_PYTHON_LOOKED:
+        return _WINDOWS_PYTHON
+    found: list[pathlib.Path] = []
+    current = pathlib.Path(sys.executable)
+    if current.name.lower() in {"pythonw.exe", "pythonw"}:
+        sibling = current.with_name("python.exe")
+        if sibling.is_file():
+            current = sibling
+    if current.is_file() and not _windows_store_stub(current):
+        found.append(current)
+    try:
+        import winreg
+
+        for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                core = winreg.OpenKey(hive, r"Software\Python\PythonCore")
+            except OSError:
+                continue
+            index = 0
+            while True:
+                try:
+                    version = winreg.EnumKey(core, index)
+                except OSError:
+                    break
+                index += 1
+                try:
+                    key = winreg.OpenKey(core, version + r"\InstallPath")
+                    raw, _ = winreg.QueryValueEx(key, "")
+                    winreg.CloseKey(key)
+                except OSError:
+                    continue
+                found.append(pathlib.Path(str(raw)) / "python.exe")
+            winreg.CloseKey(core)
+    except Exception:
+        pass
+    local = os.environ.get("LOCALAPPDATA") or ""
+    program_files = os.environ.get("ProgramFiles") or ""
+    for root in (
+        pathlib.Path(local) / "Programs" / "Python" if local else None,
+        pathlib.Path(program_files) if program_files else None,
+    ):
+        if root is None or not root.is_dir():
+            continue
+        try:
+            children = sorted(root.iterdir(), reverse=True)
+        except OSError:
+            children = []
+        for child in children:
+            if child.name.lower().startswith("python"):
+                found.append(child / "python.exe")
+    windir = os.environ.get("SystemRoot") or os.environ.get("WINDIR") or r"C:\Windows"
+    launcher = pathlib.Path(windir) / "py.exe"
+    if launcher.is_file() and not _windows_store_stub(launcher):
+        try:
+            out = subprocess.check_output(
+                [str(launcher), "-3", "-c", "import sys; print(sys.executable)"],
+                text=True,
+                timeout=20,
+                stderr=subprocess.DEVNULL,
+                creationflags=_windows_no_window(),
+            )
+            resolved = pathlib.Path((out or "").strip())
+            if resolved.is_file():
+                found.insert(0, resolved)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    chosen = None
+    for path in found:
+        if path.is_file() and not _windows_store_stub(path):
+            chosen = path
+            break
+    _WINDOWS_PYTHON = chosen
+    _WINDOWS_PYTHON_LOOKED = True
+    return chosen
+
+
+def windows_pythonw(py: pathlib.Path) -> pathlib.Path:
+    """pythonw has no console. A console python.exe opened by WMI flashes a window."""
+    sibling = py.with_name("pythonw.exe")
+    if sibling.is_file():
+        return sibling
+    return py
+
+
+def _windows_wmi_start(command: str, cwd: str) -> bool:
+    """Start a process outside Chrome's job. No console window."""
+    windir = os.environ.get("SystemRoot") or os.environ.get("WINDIR") or r"C:\Windows"
+    powershell = pathlib.Path(windir) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    if not powershell.is_file():
+        return False
+    folder = app_support_dir()
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        spec = folder / "start-bridge.json"
+        spec.write_text(json.dumps({"command": command, "cwd": cwd}), encoding="utf-8")
+    except OSError:
+        return False
+    ps1 = folder / "start-bridge.ps1"
+    try:
+        ps1.write_text(
+        "param([string]$Spec)\n"
+        "$raw = Get-Content -Raw -Encoding UTF8 $Spec\n"
+        "$spec = $raw | ConvertFrom-Json\n"
+        "$result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{\n"
+        "  CommandLine = [string]$spec.command\n"
+        "  CurrentDirectory = [string]$spec.cwd\n"
+        "}\n"
+        "if (-not $result -or $result.ReturnValue -ne 0) { exit 1 }\n"
+        "exit 0\n",
+            encoding="utf-8",
+        )
+    except OSError:
+        return False
+    try:
+        proc = subprocess.run(
+            [
+                str(powershell),
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-WindowStyle",
+                "Hidden",
+                "-File",
+                str(ps1),
+                str(spec),
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+            creationflags=_windows_no_window(),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0
+
+
 def windows_host_command() -> pathlib.Path | None:
-    """Chrome on Windows launches an executable, not a .py file."""
+    """Install a windowless exe Chrome can launch.
+
+    A .cmd host opens a console every time Chrome sends a message. The exe
+    lives outside Desktop, Documents, and Downloads. Chrome refuses a native
+    host stored in those folders.
+    """
     if os.name != "nt":
         return None
     host = native_host_script()
-    if not host.is_file():
+    py = windows_python_exe()
+    if not host.is_file() or py is None:
         return None
-    py = pathlib.Path(sys.executable)
-    if py.name.lower() in {"pythonw.exe", "pythonw"}:
-        sibling = py.with_name("python.exe")
-        if sibling.is_file():
-            py = sibling
-    cmd = host.with_suffix(".cmd")
-    body = (
-        "@echo off\r\n"
-        f"\"{py}\" -u \"{host}\"\r\n"
-    )
+    dest_dir = app_support_dir()
     try:
-        cmd.write_text(body, encoding="utf-8")
+        dest_dir.mkdir(parents=True, exist_ok=True)
     except OSError:
         return None
-    return cmd
+    bundled = pathlib.Path(__file__).resolve().parent / "edp-native-host.exe"
+    exe = dest_dir / "edp-native-host.exe"
+    if bundled.is_file():
+        try:
+            shutil.copyfile(bundled, exe)
+        except OSError:
+            if not exe.is_file():
+                return None
+    elif not exe.is_file():
+        return None
+    command = f'"{py}" -u "{host}"'
+    try:
+        (dest_dir / "edp-host.command.txt").write_bytes(b"\xff\xfe" + command.encode("utf-16le"))
+    except OSError:
+        return None
+    for stale in (dest_dir / "edp-native-host.cmd", host.with_suffix(".cmd")):
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+    return exe
 
 
 def in_protected_home(path: pathlib.Path) -> bool:
@@ -17375,28 +17552,52 @@ def start_detached() -> None:
     env["DAY_PLANNER_SKILL"] = str(SKILL_ROOT)
     env["ENGINEER_DAY_PLANNER_ROOT"] = str(SKILL_ROOT)
     env["PYTHONUNBUFFERED"] = "1"
+    env["PATH"] = os.pathsep.join(login_path_dirs())
+    bridge = SKILL_ROOT / "scripts" / "calendar-bridge.py"
+    if sys.platform == "win32":
+        py = windows_python_exe() or pathlib.Path(sys.executable)
+        runner = windows_pythonw(py)
+        serve = SKILL_ROOT / "scripts" / "windows-serve.py"
+        try:
+            (SKILL_ROOT / "out").mkdir(parents=True, exist_ok=True)
+            env_path = SKILL_ROOT / "out" / ".bridge-env.json"
+            env_path.write_text(json.dumps(env), encoding="utf-8")
+        except OSError:
+            return
+        command = f'"{runner}" -u "{serve}" "{bridge}" "{env_path}"'
+        if runner.name.lower() == "pythonw.exe" and _windows_wmi_start(command, str(SKILL_ROOT)):
+            return
+        subprocess.Popen(
+            [str(runner), "-u", str(serve), str(bridge), str(env_path)],
+            cwd=str(SKILL_ROOT),
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            creationflags=(
+                _windows_no_window()
+                | subprocess.CREATE_NEW_PROCESS_GROUP
+                | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+            ),
+        )
+        return
     log = SKILL_ROOT / "out" / ".bridge.log"
     try:
         (SKILL_ROOT / "out").mkdir(parents=True, exist_ok=True)
-        log_handle = open(log, "a", encoding="utf-8")
+        log_handle = open(log, "ab")
     except OSError:
-        log_handle = open(os.devnull, "a", encoding="utf-8")
-    cmd = [sys.executable, str(SKILL_ROOT / "scripts" / "calendar-bridge.py")]
-    kwargs = {
-        "cwd": str(SKILL_ROOT),
-        "env": env,
-        "stdin": subprocess.DEVNULL,
-        "stdout": log_handle,
-        "stderr": subprocess.STDOUT,
-        "close_fds": True,
-    }
-    if sys.platform == "win32":
-        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(
-            subprocess, "DETACHED_PROCESS", 0x00000008
-        )
-    else:
-        kwargs["start_new_session"] = True
-    subprocess.Popen(cmd, **kwargs)
+        log_handle = open(os.devnull, "ab")
+    subprocess.Popen(
+        [sys.executable, str(bridge)],
+        cwd=str(SKILL_ROOT),
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=log_handle,
+        stderr=subprocess.STDOUT,
+        close_fds=True,
+        start_new_session=True,
+    )
 
 
 def launchctl_replace() -> None:
@@ -17452,7 +17653,7 @@ def _shutdown_and_unload(server) -> None:
 def write_adopted_skill(version: str, files: list) -> pathlib.Path:
     """Store the loaded extension where the host can run it, whatever folder it came from."""
     safe = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in (version or "0")) or "0"
-    root = HOME / "Library" / "Application Support" / "engineer-day-planner" / "runs"
+    root = app_support_dir() / "runs"
     staging = root / f".{safe}-loaded.staging"
     bundle = root / f"{safe}-loaded"
     if staging.exists():
@@ -17502,7 +17703,7 @@ def write_adopted_skill(version: str, files: list) -> pathlib.Path:
         shutil.rmtree(bundle)
     staging.rename(bundle)
     skill = bundle / "skill"
-    note_dir = HOME / "Library" / "Application Support" / "engineer-day-planner"
+    note_dir = app_support_dir()
     note_dir.mkdir(parents=True, exist_ok=True)
     (note_dir / "run-skill.txt").write_text(str(skill.resolve()) + "\n", encoding="utf-8")
     return skill
@@ -17517,20 +17718,30 @@ def _launch_adopted_and_stop(server, skill: pathlib.Path, version: str) -> None:
     env["DAY_PLANNER_PORT"] = str(PORT_START)
     env["DAY_PLANNER_PORT_FILE"] = str(skill / "out" / ".bridge-port")
     env["DAY_PLANNER_EXTENSION_VERSION"] = version
+    kwargs = {
+        "cwd": str(skill),
+        "env": env,
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+    }
+    if sys.platform == "win32":
+        kwargs["creationflags"] = _windows_no_window()
+    else:
+        kwargs["start_new_session"] = True
     subprocess.Popen(
         [sys.executable, str(skill / "scripts" / "calendar-bridge.py"), "--ensure"],
-        cwd=str(skill),
-        env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
+        **kwargs,
     )
     _shutdown_and_unload(server)
 
 
 def ensure_bridge() -> int:
     """Start this extension's bridge. An older planner server is shut down first."""
+    try:
+        write_native_host_manifests()
+    except Exception:
+        pass
     wanted = packed_extension_version()
     ours = os.path.normpath(str(SKILL_ROOT))
     stop_other_planner_listeners(ours)
@@ -17543,13 +17754,13 @@ def ensure_bridge() -> int:
         shutdown_port(port)
         time.sleep(0.2)
         start_detached()
-        port = wait_for_our_port(8)
+        port = wait_for_our_port(20 if sys.platform == "win32" else 8)
         if not port:
             raise SystemExit("engineer-day-planner: could not start the local bridge")
         stop_other_planner_listeners(ours)
         return finish_ensure(port)
     start_detached()
-    port = wait_for_our_port(8)
+    port = wait_for_our_port(20 if sys.platform == "win32" else 8)
     if not port:
         raise SystemExit(
             "engineer-day-planner: could not start the local bridge; the previous one is still running"
