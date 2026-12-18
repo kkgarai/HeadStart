@@ -21,7 +21,7 @@ import time
 import urllib.request
 
 CHROME_EXTENSION_ID = "ojpfakkcgmefanbomdfpglbioapoabfh"
-HOST_LOGIC_VERSION = 13
+HOST_LOGIC_VERSION = 14
 
 
 def read_msg():
@@ -349,8 +349,14 @@ def snapshot_skill(skill: pathlib.Path) -> pathlib.Path:
     digest = hashlib.sha256(str(skill.resolve()).encode()).hexdigest()[:8]
     bundle = support_dir() / "runs" / f"{safe}-{digest}"
     existing = bundle / "skill"
-    if skill_is_readable(existing):
-        return existing
+    source_py = skill / "scripts" / "calendar-bridge.py"
+    snap_py = existing / "scripts" / "calendar-bridge.py"
+    if skill_is_readable(existing) and source_py.is_file() and snap_py.is_file():
+        try:
+            if source_py.stat().st_mtime <= snap_py.stat().st_mtime + 1:
+                return existing
+        except OSError:
+            return existing
     staging = support_dir() / "runs" / f".{safe}-{digest}.staging"
     if staging.exists():
         shutil.rmtree(staging)
@@ -438,6 +444,12 @@ def root_for_request(requested: str) -> pathlib.Path | None:
     pool = candidate_skills()
     if not pool:
         return None
+    own = as_skill(pathlib.Path(__file__).resolve().parent.parent)
+    own_ver = packed_version_tuple(own) if own else (0,)
+    if own_ver > (0,):
+        fresh = [skill for skill in pool if packed_version_tuple(skill) >= own_ver]
+        if fresh:
+            pool = fresh
     want = version_tuple(requested)
     chosen = None
     if want > (0,):

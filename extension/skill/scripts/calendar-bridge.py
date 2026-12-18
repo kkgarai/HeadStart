@@ -258,16 +258,31 @@ def browser_skill_roots() -> list[pathlib.Path]:
     return enabled or others
 
 
+def skill_version_tuple(skill: pathlib.Path) -> tuple[int, ...]:
+    root = skill.parent if (skill.parent / "manifest.json").is_file() else skill.parent.parent
+    try:
+        data = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+        parts = str((data or {}).get("version") or "0").split(".")
+        return tuple(int(p) if str(p).isdigit() else 0 for p in parts[:6])
+    except Exception:
+        return (0,)
+
+
 def resolve_skill_root() -> pathlib.Path:
     """Packed Chrome extension skill/ only. Never ~/.claude/skills or ~/.cursor/skills."""
     here = pathlib.Path(__file__).resolve()
+    own = as_skill(here.parent.parent) or as_skill(here.parent)
+    own_ver = skill_version_tuple(own) if own else (0,)
     for key in ("DAY_PLANNER_SKILL", "ENGINEER_DAY_PLANNER_ROOT"):
         raw = (os.environ.get(key) or "").strip()
         if not raw:
             continue
         skill = as_skill(pathlib.Path(raw))
-        if skill is not None:
-            return skill
+        if skill is None:
+            continue
+        if own_ver > (0,) and skill_version_tuple(skill) < own_ver:
+            continue
+        return skill
     for cand in [here.parent.parent, *[folder / "skill" for folder in here.parents]]:
         skill = as_skill(cand)
         if skill is not None:
@@ -17858,8 +17873,128 @@ def _launch_adopted_and_stop(server, skill: pathlib.Path, version: str) -> None:
     _shutdown_and_unload(server)
 
 
+def _clear_script_bytecode(skill: pathlib.Path) -> None:
+    cache = skill / "scripts" / "__pycache__"
+    if cache.is_dir():
+        shutil.rmtree(cache, ignore_errors=True)
+
+
+def _drop_older_note(name: str, current: tuple[int, ...]) -> None:
+    path = app_support_dir() / name
+    try:
+        raw = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return
+    skill = as_skill(pathlib.Path(raw)) if raw else None
+    if skill is None or skill_version_tuple(skill) >= current:
+        return
+    try:
+        path.unlink()
+    except OSError:
+        pass
+
+
+def retire_older_copies() -> None:
+    """An older calendar-bridge.py must not stay selected or keep the port."""
+    current = skill_version_tuple(SKILL_ROOT)
+    _clear_script_bytecode(SKILL_ROOT)
+    if current <= (0,):
+        return
+    _drop_older_note("run-skill.txt", current)
+    _drop_older_note("extension-skill.txt", current)
+    runs = app_support_dir() / "runs"
+    if runs.is_dir():
+        keep = ""
+        try:
+            keep = str(SKILL_ROOT.resolve())
+        except OSError:
+            keep = str(SKILL_ROOT)
+        for child in list(runs.iterdir()):
+            if not child.is_dir() or child.name.startswith("."):
+                continue
+            label = child.name.split("-", 1)[0]
+            older = skill_version_tuple(child / "skill")
+            if older <= (0,):
+                parts = []
+                for piece in label.split(".")[:6]:
+                    parts.append(int(piece) if piece.isdigit() else 0)
+                older = tuple(parts) or (0,)
+            if older >= current:
+                continue
+            try:
+                if keep.startswith(str(child.resolve())):
+                    continue
+            except OSError:
+                pass
+            shutil.rmtree(child, ignore_errors=True)
+    for stale in (
+        app_support_dir() / "edp-native-host.cmd",
+        SKILL_ROOT / "scripts" / "edp-native-host.cmd",
+    ):
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+
+
+def _stop_other_windows_bridges(keep_root: str) -> None:
+    """Stop a python process that is still running an older bridge file."""
+    if os.name != "nt":
+        return
+    windir = os.environ.get("SystemRoot") or os.environ.get("WINDIR") or r"C:\Windows"
+    powershell = pathlib.Path(windir) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    taskkill = pathlib.Path(windir) / "System32" / "taskkill.exe"
+    if not powershell.is_file() or not taskkill.is_file():
+        return
+    script = (
+        "Get-CimInstance Win32_Process | "
+        "Where-Object { $_.CommandLine -like '*calendar-bridge.py*' } | "
+        "ForEach-Object { '{0}`t{1}' -f $_.ProcessId, $_.CommandLine }"
+    )
+    try:
+        proc = subprocess.run(
+            [
+                str(powershell),
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                script,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            creationflags=_windows_no_window(),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return
+    keep = os.path.normcase(os.path.normpath(keep_root)).replace("/", "\\")
+    me = os.getpid()
+    for line in (proc.stdout or "").splitlines():
+        pid_text, _, command = line.partition("\t")
+        if not pid_text.strip().isdigit():
+            continue
+        pid = int(pid_text.strip())
+        if pid == me:
+            continue
+        folded = os.path.normcase(command).replace("/", "\\")
+        if "calendar-bridge.py" not in folded or keep in folded:
+            continue
+        subprocess.run(
+            [str(taskkill), "/PID", str(pid), "/F"],
+            capture_output=True,
+            creationflags=_windows_no_window(),
+        )
+
+
 def ensure_bridge() -> int:
     """Start this extension's bridge. An older planner server is shut down first."""
+    try:
+        retire_older_copies()
+        _stop_other_windows_bridges(str(SKILL_ROOT))
+    except Exception:
+        pass
     try:
         write_native_host_manifests()
     except Exception:
